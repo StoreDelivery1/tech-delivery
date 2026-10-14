@@ -25,7 +25,7 @@ class TestStaffSyncScheduler(unittest.TestCase):
             self.assertEqual(job.max_instances, 1)
             self.assertTrue(job.coalesce)
             self.assertEqual(job.misfire_grace_time, 3600)
-            self.assertEqual(str(job.trigger.fields[5].expressions[0]), "3")
+            self.assertEqual(str(job.trigger.fields[5].expressions[0]), "9")
             self.assertEqual(str(job.trigger.fields[6].expressions[0]), "15")
             self.assertEqual(job.trigger.timezone.key, "Europe/Kyiv")
         finally:
