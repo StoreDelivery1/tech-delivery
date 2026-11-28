@@ -12,7 +12,7 @@ class TestUserServiceValidation(unittest.TestCase):
                 db=None,
                 user=UserCreate(
                     full_name="Manager",
-                    role=UserRole.MANAGER,
+                    role=UserRole.SELLER,
                     store_id=None,
                 ),
             )
@@ -60,7 +60,7 @@ class TestUserServiceValidation(unittest.TestCase):
         self.assertIsNone(normalized["store_id"])
 
     def test_update_manager_requires_store_id(self):
-        user = User(role=UserRole.MANAGER, full_name="Manager")
+        user = User(role=UserRole.SELLER, full_name="Manager")
 
         with self.assertRaises(ValueError):
             UserService._normalize_user_instance(

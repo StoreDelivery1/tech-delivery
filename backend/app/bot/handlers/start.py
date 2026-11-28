@@ -12,7 +12,7 @@ from app.bot.keyboards.main_menu import (
 )
 from app.bot.states.activation import ActivationState
 from app.database.session import SessionLocal
-from app.models.user import MANAGER_ROLES, UserRole, UserStatus
+from app.models.user import STORE_MANAGEMENT_ROLES, UserRole, UserStatus
 from app.services.activation_service import ActivationService
 from app.services.manager_service import ManagerService
 
@@ -47,7 +47,7 @@ async def start_handler(
                 "Ви увійшли як <b>Адміністратор</b>."
             )
             reply_markup = admin_main_menu()
-        elif user.role in MANAGER_ROLES:
+        elif user.role in STORE_MANAGEMENT_ROLES:
             if user.store_id is None:
                 response_text = (
                     "Ваш обліковий запис знайдено, але магазин не призначено. "
@@ -70,9 +70,14 @@ async def start_handler(
                     if counts_db is not None:
                         counts_db.close()
 
+                role_name = {
+                    UserRole.SELLER: "Продавець-консультант",
+                    UserRole.SENIOR_SELLER: "Старший продавець",
+                    UserRole.DEPUTY_SENIOR_SELLER: "Заступник старшого продавця",
+                }.get(user.role, "Працівник магазину")
                 response_text = (
                     f"👋 Вітаємо, <b>{user.full_name}</b>!\n\n"
-                    "Ви увійшли як <b>Менеджер</b>."
+                    f"Ви увійшли як <b>{role_name}</b>."
                 )
                 reply_markup = manager_main_menu(
                     active_count=active_count,

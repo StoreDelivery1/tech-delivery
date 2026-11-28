@@ -65,8 +65,12 @@ class TestStaffSyncService(unittest.TestCase):
     def test_positions_map_courier_and_manager_titles(self):
         self.assertEqual(role_for_position("Кур'єр"), UserRole.COURIER)
         self.assertEqual(role_for_position("Водій - кур'єр"), UserRole.COURIER)
-        self.assertEqual(role_for_position("Менеджер"), UserRole.MANAGER)
-        self.assertEqual(role_for_position("Продавець"), UserRole.SELLER)
+        self.assertEqual(role_for_position("Продавець-консультант"), UserRole.SELLER)
+        self.assertEqual(role_for_position(" ПРОДАВЕЦЬ\u2011КОНСУЛЬТАНТ "), UserRole.SELLER)
+        self.assertEqual(role_for_position("КУР’ЄР"), UserRole.COURIER)
+        self.assertEqual(role_for_position("СТАРШИЙ  продавець"), UserRole.SENIOR_SELLER)
+        self.assertEqual(role_for_position("Заступник старшого-продавця"), UserRole.DEPUTY_SENIOR_SELLER)
+        self.assertIsNone(role_for_position("Менеджер"))
         self.assertIsNone(role_for_position("Невідома посада"))
 
     def test_multiline_dismissal_header_is_recognized(self):
@@ -371,7 +375,7 @@ class TestStaffSyncService(unittest.TestCase):
             telegram_id=123456,
             username="old_username",
             full_name="Old Name",
-            role=UserRole.MANAGER,
+            role=UserRole.SELLER,
             status=UserStatus.ACTIVE,
             store_id=None,
         )
@@ -389,7 +393,7 @@ class TestStaffSyncService(unittest.TestCase):
         self.assertEqual(report.skipped, 1)
         self.assertEqual(len(report.missing_telegram_ids), 1)
         self.assertEqual(existing.full_name, "Old Name")
-        self.assertEqual(existing.role, UserRole.MANAGER)
+        self.assertEqual(existing.role, UserRole.SELLER)
         self.assertIsNone(existing.store_id)
         self.assertIsNone(
             self.db.query(User).filter(User.telegram_id == 654321).first()
@@ -400,7 +404,7 @@ class TestStaffSyncService(unittest.TestCase):
             telegram_id=123456,
             username="keep_this_username",
             full_name="Old Name",
-            role=UserRole.MANAGER,
+            role=UserRole.SELLER,
             status=UserStatus.ACTIVE,
         )
         self.db.add(existing)
@@ -501,7 +505,7 @@ class TestStaffSyncService(unittest.TestCase):
         manager = User(
             telegram_id=123456,
             full_name="Existing Manager",
-            role=UserRole.MANAGER,
+            role=UserRole.SELLER,
             status=UserStatus.ACTIVE,
             store_id=self.store.id,
         )
@@ -510,19 +514,29 @@ class TestStaffSyncService(unittest.TestCase):
 
         report = sync_staff_rows(
             self.db,
-            [HEADERS, self.sheet_row(position="Невідома посада")],
+            [
+                HEADERS,
+                self.sheet_row(position="Невідома посада"),
+                self.sheet_row(
+                    position="Інша невідома посада",
+                    telegram_id="654321",
+                ),
+            ],
             dry_run=False,
         )
 
-        self.assertEqual(report.skipped, 1)
-        self.assertEqual(manager.role, UserRole.MANAGER)
+        self.assertEqual(report.skipped, 2)
+        self.assertEqual(manager.role, UserRole.SELLER)
         self.assertEqual(manager.status, UserStatus.ACTIVE)
+        self.assertIsNone(
+            self.db.query(User).filter(User.telegram_id == 654321).first()
+        )
 
     def test_dismissed_employee_is_deactivated(self):
         manager = User(
             telegram_id=123456,
             full_name="Existing Manager",
-            role=UserRole.MANAGER,
+            role=UserRole.SELLER,
             status=UserStatus.ACTIVE,
             store_id=self.store.id,
         )
@@ -531,19 +545,19 @@ class TestStaffSyncService(unittest.TestCase):
 
         report = sync_staff_rows(
             self.db,
-            [HEADERS, self.sheet_row(position="Менеджер", dismissed="Так")],
+            [HEADERS, self.sheet_row(position="Продавець-консультант", dismissed="Так")],
             dry_run=False,
         )
 
         self.assertEqual(report.blocked, 1)
         self.assertEqual(manager.status, UserStatus.INACTIVE)
-        self.assertEqual(manager.role, UserRole.MANAGER)
+        self.assertEqual(manager.role, UserRole.SELLER)
 
     def test_removed_employee_row_does_not_revoke_access_implicitly(self):
         manager = User(
             telegram_id=123456,
             full_name="Existing Manager",
-            role=UserRole.MANAGER,
+            role=UserRole.SELLER,
             status=UserStatus.ACTIVE,
             store_id=self.store.id,
         )
@@ -559,7 +573,7 @@ class TestStaffSyncService(unittest.TestCase):
         manager = User(
             telegram_id=123456,
             full_name="Existing Manager",
-            role=UserRole.MANAGER,
+            role=UserRole.SELLER,
             status=UserStatus.ACTIVE,
             store_id=self.store.id,
         )
@@ -580,7 +594,7 @@ class TestStaffSyncService(unittest.TestCase):
         manager = User(
             telegram_id=123456,
             full_name="Existing Manager",
-            role=UserRole.MANAGER,
+            role=UserRole.SELLER,
             status=UserStatus.ACTIVE,
             store_id=self.store.id,
         )
@@ -601,7 +615,7 @@ class TestStaffSyncService(unittest.TestCase):
         manager = User(
             telegram_id=123456,
             full_name="Existing Manager",
-            role=UserRole.MANAGER,
+            role=UserRole.SELLER,
             status=UserStatus.ACTIVE,
             store_id=self.store.id,
         )
@@ -621,7 +635,7 @@ class TestStaffSyncService(unittest.TestCase):
         self.db.refresh(manager)
         self.assertEqual(report.skipped, 2)
         self.assertEqual(manager.full_name, "Existing Manager")
-        self.assertEqual(manager.role, UserRole.MANAGER)
+        self.assertEqual(manager.role, UserRole.SELLER)
         self.assertEqual(manager.status, UserStatus.ACTIVE)
         self.assertNotIn("123456", " ".join(report.errors))
 

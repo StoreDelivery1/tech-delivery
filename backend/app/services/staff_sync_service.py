@@ -69,11 +69,26 @@ class SyncReport:
 
 
 def _normalize_text(value: str) -> str:
-    value = value.strip().casefold()
-    for apostrophe in ("’", "‘", "ʼ", "`", "´"):
-        value = value.replace(apostrophe, "'")
-    value = value.replace("–", "-").replace("—", "-")
-    value = re.sub(r"\s*-\s*", " - ", value)
+    import unicodedata
+
+    value = unicodedata.normalize("NFKC", value).strip().casefold()
+    apostrophes = str.maketrans(
+        {
+            "\u2018": "'",
+            "\u2019": "'",
+            "\u201b": "'",
+            "\u02bb": "'",
+            "\u02bc": "'",
+            "\u0060": "'",
+            "\u00b4": "'",
+        }
+    )
+    value = value.translate(apostrophes)
+    value = "".join(
+        "-" if unicodedata.category(char) == "Pd" or char == "\u2212" else char
+        for char in value
+    )
+    value = re.sub(r"\s*-\s*", " ", value)
     return " ".join(value.split())
 
 
@@ -206,12 +221,24 @@ def parse_staff_rows(values: list[list[str]]) -> tuple[list[StaffRow], int]:
 
 def role_for_position(position: str) -> UserRole | None:
     normalized_position = _normalize_text(position)
-    if normalized_position in {"кур'єр", "водій - кур'єр"}:
+    if normalized_position in {"кур'єр", "водій кур'єр", "курьер"}:
         return UserRole.COURIER
-    if normalized_position == "менеджер":
-        return UserRole.MANAGER
-    if normalized_position == "продавець":
+    if normalized_position in {
+        "продавець",
+        "продавець консультант",
+        "продавець-консультант",
+    }:
         return UserRole.SELLER
+    if normalized_position in {
+        "старший продавець",
+        "старший-продавець",
+    }:
+        return UserRole.SENIOR_SELLER
+    if normalized_position in {
+        "заступник старшого продавця",
+        "заступник старшого-продавця",
+    }:
+        return UserRole.DEPUTY_SENIOR_SELLER
     return None
 
 

@@ -1,6 +1,6 @@
 from app.database.session import SessionLocal
 from app.models.store import Store, StoreNetwork
-from app.models.user import User, UserRole, UserStatus
+from app.models.user import STORE_MANAGEMENT_ROLES, User, UserRole, UserStatus
 
 
 def seed():
@@ -315,7 +315,7 @@ def seed():
 
         if (
             db.query(User)
-            .filter(User.role == UserRole.MANAGER)
+            .filter(User.role.in_(STORE_MANAGEMENT_ROLES))
             .first()
             is None
         ):
@@ -324,7 +324,7 @@ def seed():
                 telegram_id=222222222,
                 username="manager",
                 full_name="Main Manager",
-                role=UserRole.MANAGER,
+                role=UserRole.SELLER,
                 status=UserStatus.ACTIVE,
                 store_id=first_store.id,
             )

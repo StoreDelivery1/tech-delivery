@@ -18,7 +18,13 @@ from app.bot.filters.roles import AdminFilter
 from app.bot.states.admin import AdminCourierState, AdminManagerState, AdminOrderSearchState
 from app.database.session import SessionLocal
 from app.models.store import StoreNetwork, Store
-from app.models.user import UserRole, User, UserStatus, CourierAvailability
+from app.models.user import (
+    CourierAvailability,
+    STORE_MANAGEMENT_ROLES,
+    User,
+    UserRole,
+    UserStatus,
+)
 from app.models.order import Order, OrderStatus, OrderPriority
 from app.schemas.user import UserCreate
 from app.services.store_service import StoreService
@@ -439,7 +445,9 @@ async def admin_profile_handler(message: Message, state: FSMContext):
         # Format role name
         role_map = {
             UserRole.ADMIN: "🛡 Адміністратор",
-            UserRole.MANAGER: "👨‍💼 Менеджер",
+            UserRole.SELLER: "Продавець-консультант",
+            UserRole.SENIOR_SELLER: "Старший продавець",
+            UserRole.DEPUTY_SENIOR_SELLER: "Заступник старшого продавця",
             UserRole.COURIER: "🚴 Кур'єр",
         }
         role_text = role_map.get(admin.role, "—")
@@ -668,7 +676,9 @@ async def admin_profile_back(callback: CallbackQuery, state: FSMContext):
         # Format role name
         role_map = {
             UserRole.ADMIN: "🛡 Адміністратор",
-            UserRole.MANAGER: "👨‍💼 Менеджер",
+            UserRole.SELLER: "Продавець-консультант",
+            UserRole.SENIOR_SELLER: "Старший продавець",
+            UserRole.DEPUTY_SENIOR_SELLER: "Заступник старшого продавця",
             UserRole.COURIER: "🚴 Кур'єр",
         }
         role_text = role_map.get(admin.role, "—")
@@ -722,7 +732,7 @@ async def admin_profile_to_main_menu(callback: CallbackQuery, state: FSMContext)
 async def admin_managers_list_handler(message: Message):
     db = SessionLocal()
     try:
-        all_managers = db.query(User).filter(User.role == UserRole.MANAGER).all()
+        all_managers = db.query(User).filter(User.role.in_(STORE_MANAGEMENT_ROLES)).all()
         
         if not all_managers:
             await message.answer(
@@ -889,7 +899,7 @@ async def admin_manager_select_store(callback: CallbackQuery, state: FSMContext)
                 db=db,
                 user=UserCreate(
                     full_name=full_name,
-                    role=UserRole.MANAGER,
+                    role=UserRole.SELLER,
                     store_id=store.id,
                 ),
             )
@@ -968,7 +978,7 @@ async def managers_page_handler(callback: CallbackQuery):
     db = SessionLocal()
     try:
         page = int(callback.data.split(":", 1)[1])
-        all_managers = db.query(User).filter(User.role == UserRole.MANAGER).all()
+        all_managers = db.query(User).filter(User.role.in_(STORE_MANAGEMENT_ROLES)).all()
         
         if not all_managers:
             await callback.message.edit_text(
@@ -991,7 +1001,7 @@ async def managers_page_handler(callback: CallbackQuery):
 async def managers_list_back(callback: CallbackQuery):
     db = SessionLocal()
     try:
-        all_users = db.query(User).filter(User.role == UserRole.MANAGER).all()
+        all_users = db.query(User).filter(User.role.in_(STORE_MANAGEMENT_ROLES)).all()
         activated_managers = [u for u in all_users if u.telegram_id is not None]
         non_activated_managers = [u for u in all_users if u.telegram_id is None]
         
@@ -1010,7 +1020,7 @@ async def managers_list_back(callback: CallbackQuery):
 async def managers_back(callback: CallbackQuery):
     db = SessionLocal()
     try:
-        all_managers = db.query(User).filter(User.role == UserRole.MANAGER).all()
+        all_managers = db.query(User).filter(User.role.in_(STORE_MANAGEMENT_ROLES)).all()
         
         if not all_managers:
             await callback.message.edit_text(
@@ -1039,7 +1049,7 @@ async def manager_profile(callback: CallbackQuery, state: FSMContext):
         # Store manager_id in state for profile actions
         await state.update_data(current_manager_id=manager_id)
         
-        if not manager or manager.role != UserRole.MANAGER:
+        if not manager or manager.role not in STORE_MANAGEMENT_ROLES:
             await callback.message.edit_text(
                 "❌ Менеджера не знайдено.",
                 reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
@@ -2018,7 +2028,7 @@ async def admin_stats_all_time(callback: CallbackQuery):
                     best_courier = courier.full_name
         
         # Count managers and couriers
-        managers_count = db.query(User).filter(User.role == UserRole.MANAGER).count()
+        managers_count = db.query(User).filter(User.role.in_(STORE_MANAGEMENT_ROLES)).count()
         couriers_count = db.query(User).filter(User.role == UserRole.COURIER).count()
         
         stats_text = (
@@ -3276,7 +3286,7 @@ async def manager_delete_confirm(callback: CallbackQuery, state: FSMContext):
         # Return to managers list
         db = SessionLocal()
         try:
-            all_users = db.query(User).filter(User.role == UserRole.MANAGER).all()
+            all_users = db.query(User).filter(User.role.in_(STORE_MANAGEMENT_ROLES)).all()
             activated_managers = [u for u in all_users if u.telegram_id is not None]
             non_activated_managers = [u for u in all_users if u.telegram_id is None]
             

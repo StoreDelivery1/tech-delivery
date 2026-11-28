@@ -7,7 +7,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.core.permissions import admin_required, manager_required
 from app.models.store import Store, StoreNetwork
-from app.models.user import User, UserRole, UserStatus
+from app.models.user import STORE_MANAGEMENT_ROLES, User, UserRole, UserStatus
 from app.routers.managers import get_my_orders, get_my_profile
 
 
@@ -36,7 +36,7 @@ class TestManagerRoleAccess(unittest.TestCase):
             self.store_id = store.id
             self.manager = User(
                 full_name="Manager",
-                role=UserRole.MANAGER,
+                role=UserRole.SELLER,
                 status=UserStatus.ACTIVE,
                 store_id=store.id,
             )
@@ -64,6 +64,20 @@ class TestManagerRoleAccess(unittest.TestCase):
     def tearDown(self):
         self.engine.dispose()
 
+    def test_three_store_management_roles_have_identical_api_access(self):
+        self.assertEqual(
+            STORE_MANAGEMENT_ROLES,
+            (UserRole.SELLER, UserRole.SENIOR_SELLER, UserRole.DEPUTY_SENIOR_SELLER),
+        )
+        for role in STORE_MANAGEMENT_ROLES:
+            user = User(
+                full_name=f"{role.value} Employee",
+                role=role,
+                status=UserStatus.ACTIVE,
+                store_id=self.store_id,
+            )
+            self.assertIs(manager_required(current_user=user), user)
+
     def test_seller_can_use_manager_profile_and_orders_api(self):
         with Session(self.engine) as db:
             profile = get_my_profile(current_user=self.seller, db=db)
@@ -76,7 +90,7 @@ class TestManagerRoleAccess(unittest.TestCase):
         with Session(self.engine) as db:
             profile = get_my_profile(current_user=self.manager, db=db)
 
-        self.assertEqual(profile.role, UserRole.MANAGER)
+        self.assertEqual(profile.role, UserRole.SELLER)
 
     def test_seller_without_store_is_denied_manager_api(self):
         with self.assertRaises(HTTPException) as context:

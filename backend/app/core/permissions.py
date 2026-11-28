@@ -3,7 +3,7 @@ from typing import Annotated
 from fastapi import Depends, HTTPException, status
 
 from app.core.security import get_current_user
-from app.models.user import MANAGER_ROLES, User, UserRole
+from app.models.user import STORE_MANAGEMENT_ROLES, User, UserRole
 
 
 def require_roles(
@@ -40,7 +40,7 @@ def manager_required(
     ],
 ) -> User:
 
-    require_roles(current_user, *MANAGER_ROLES)
+    require_roles(current_user, *STORE_MANAGEMENT_ROLES)
 
     if current_user.store_id is None:
         raise HTTPException(

@@ -35,7 +35,7 @@ class TestBotRoleFilters(unittest.TestCase):
         update = _FakeMessage(user_id=11)
         active_manager = User(
             full_name="Manager",
-            role=UserRole.MANAGER,
+            role=UserRole.SELLER,
             status=UserStatus.ACTIVE,
             telegram_id=11,
             store_id=1,
@@ -71,7 +71,7 @@ class TestBotRoleFilters(unittest.TestCase):
         update = _FakeMessage(user_id=16)
         manager_without_store = User(
             full_name="Manager",
-            role=UserRole.MANAGER,
+            role=UserRole.SELLER,
             status=UserStatus.ACTIVE,
             telegram_id=16,
         )
@@ -89,7 +89,7 @@ class TestBotRoleFilters(unittest.TestCase):
         callback = _FakeCallback(user_id=17)
         manager_without_store = User(
             full_name="Manager",
-            role=UserRole.MANAGER,
+            role=UserRole.SELLER,
             status=UserStatus.ACTIVE,
             telegram_id=17,
         )
@@ -141,7 +141,7 @@ class TestBotRoleFilters(unittest.TestCase):
         callback = _FakeCallback(user_id=12)
         inactive_manager = User(
             full_name="Inactive Manager",
-            role=UserRole.MANAGER,
+            role=UserRole.SELLER,
             status=UserStatus.INACTIVE,
             telegram_id=12,
         )
@@ -232,13 +232,13 @@ class TestBotRoleFilters(unittest.TestCase):
         update = _FakeMessage(user_id=15)
         inactive = User(
             full_name="Worker",
-            role=UserRole.MANAGER,
+            role=UserRole.SELLER,
             status=UserStatus.INACTIVE,
             telegram_id=15,
         )
         active = User(
             full_name="Worker",
-            role=UserRole.MANAGER,
+            role=UserRole.SELLER,
             status=UserStatus.ACTIVE,
             telegram_id=15,
             store_id=1,

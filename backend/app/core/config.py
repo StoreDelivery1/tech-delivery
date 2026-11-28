@@ -49,8 +49,8 @@ class Settings:
         "credentials/google-sheets-service-account.json",
     )
 
-    STAFF_SYNC_HOUR: int = int(os.getenv("STAFF_SYNC_HOUR", "3"))
-    STAFF_SYNC_MINUTE: int = int(os.getenv("STAFF_SYNC_MINUTE", "15"))
+    STAFF_SYNC_HOUR: int = int(os.getenv("STAFF_SYNC_HOUR", "9"))
+    STAFF_SYNC_MINUTE: int = int(os.getenv("STAFF_SYNC_MINUTE", "0"))
     STAFF_SYNC_TIMEZONE: str = os.getenv("STAFF_SYNC_TIMEZONE", "Europe/Kyiv")
 
 settings = Settings()
