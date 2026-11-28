@@ -236,6 +236,61 @@ class CourierService:
         raise ValueError("Invalid status.")
 
     @staticmethod
+    def decline_order(
+        db: Session,
+        order_id: int,
+        courier_id: int,
+    ) -> Order:
+        order = CourierService.get_declineable_order(db, order_id, courier_id)
+        order.courier_id = None
+        order.status = OrderStatus.WAITING_FOR_COURIER
+        order.accepted_at = None
+        order.picked_up_at = None
+
+        courier = db.get(User, courier_id)
+        if courier is None:
+            raise ValueError("Courier not found")
+
+        if courier.availability == CourierAvailability.BUSY:
+            active_orders = (
+                db.query(Order)
+                .filter(
+                    Order.courier_id == courier_id,
+                    Order.status.in_(
+                        [
+                            OrderStatus.ACCEPTED,
+                            OrderStatus.PICKED_UP,
+                            OrderStatus.DELIVERING,
+                        ]
+                    ),
+                )
+                .count()
+            )
+            if active_orders == 0:
+                courier.availability = CourierAvailability.AVAILABLE
+
+        db.commit()
+        db.refresh(order)
+        return order
+
+    @staticmethod
+    def get_declineable_order(
+        db: Session,
+        order_id: int,
+        courier_id: int,
+    ) -> Order:
+        CourierService.get_profile(db, courier_id)
+        order = OrderService.get_order(db, order_id)
+
+        if order.courier_id != courier_id:
+            raise ValueError("This order belongs to another courier.")
+
+        if order.status not in (OrderStatus.ACCEPTED, OrderStatus.PICKED_UP):
+            raise ValueError("Order cannot be declined in its current status.")
+
+        return order
+
+    @staticmethod
     def get_statistics(
         db: Session,
         user_id: int,
