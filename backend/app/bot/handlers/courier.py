@@ -9,6 +9,7 @@ from app.bot.filters.roles import CourierFilter
 from app.bot.keyboards.main_menu import courier_main_menu
 from app.bot.keyboards.order_inline import (
     accept_order_keyboard,
+    confirm_decline_order_keyboard,
     delivered_keyboard,
     delivering_keyboard,
     picked_up_keyboard,
@@ -220,6 +221,91 @@ async def pickup_order_callback(callback: CallbackQuery):
         await callback.message.edit_text("✅ Статус оновлено.", reply_markup=None)
         await callback.answer()
 
+    except (ValueError, TypeError) as e:
+        await callback.answer(f"❌ {str(e)}", show_alert=True)
+    finally:
+        db.close()
+
+
+@router.callback_query(
+    lambda callback: callback.data and callback.data.startswith("decline:"),
+    CourierFilter(),
+)
+async def decline_order_prompt_callback(callback: CallbackQuery):
+    db = SessionLocal()
+
+    try:
+        order_id = int(callback.data.split(":", 1)[1])
+        courier = ActivationService.get_courier(db, callback.from_user.id)
+        CourierService.get_declineable_order(db, order_id, courier.id)
+        await callback.message.edit_text(
+            "Підтвердіть відмову від замовлення. "
+            "Воно повернеться до списку доступних заявок.",
+            reply_markup=confirm_decline_order_keyboard(order_id),
+        )
+        await callback.answer()
+    except (ValueError, TypeError) as e:
+        await callback.answer(f"❌ {str(e)}", show_alert=True)
+    finally:
+        db.close()
+
+
+@router.callback_query(
+    lambda callback: callback.data and callback.data.startswith("decline_confirm:"),
+    CourierFilter(),
+)
+async def decline_order_confirm_callback(callback: CallbackQuery):
+    db = SessionLocal()
+
+    try:
+        order_id = int(callback.data.split(":", 1)[1])
+        courier = ActivationService.get_courier(db, callback.from_user.id)
+        order = CourierService.decline_order(
+            db=db,
+            order_id=order_id,
+            courier_id=courier.id,
+        )
+
+        logger.info(
+            "Order declined by courier | order_id=%s order_number=%s courier_id=%s",
+            order.id,
+            order.number,
+            courier.id,
+        )
+        await callback.message.edit_text(
+            "✅ Ви відмовилися від замовлення. "
+            "Його повернуто до списку доступних заявок.",
+            reply_markup=None,
+        )
+        await callback.answer()
+
+    except (ValueError, TypeError) as e:
+        await callback.answer(f"❌ {str(e)}", show_alert=True)
+    finally:
+        db.close()
+
+
+@router.callback_query(
+    lambda callback: callback.data and callback.data.startswith("decline_cancel:"),
+    CourierFilter(),
+)
+async def decline_order_cancel_callback(callback: CallbackQuery):
+    db = SessionLocal()
+
+    try:
+        order_id = int(callback.data.split(":", 1)[1])
+        courier = ActivationService.get_courier(db, callback.from_user.id)
+        order = CourierService.get_declineable_order(db, order_id, courier.id)
+        keyboard = (
+            picked_up_keyboard(order.id)
+            if order.status == OrderStatus.ACCEPTED
+            else delivering_keyboard(order.id)
+        )
+        await callback.message.edit_text(
+            format_order(order),
+            reply_markup=keyboard,
+        )
+        await callback.answer("Відмову скасовано.")
     except (ValueError, TypeError) as e:
         await callback.answer(f"❌ {str(e)}", show_alert=True)
     finally:

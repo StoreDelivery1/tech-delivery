@@ -7,7 +7,7 @@ from app.bot.utils.order_formatter import format_order
 from app.database.base import Base
 from app.models.order import Order, OrderPriority, OrderStatus
 from app.models.store import Store, StoreNetwork
-from app.models.user import User, UserRole, UserStatus
+from app.models.user import CourierAvailability, User, UserRole, UserStatus
 from app.schemas.order import ManagerOrderCreate
 from app.services.courier_service import CourierService
 from app.services.order_service import OrderService
@@ -117,6 +117,85 @@ class TestCourierAvailableOrders(unittest.TestCase):
         self.assertEqual(regular_sections, product_sections)
         self.assertIn(self.source_store.name, product_format)
         self.assertIn(self.requester_store.name, product_format)
+
+    def test_courier_can_decline_accepted_or_picked_up_order_for_reacceptance(self):
+        first_courier = self._create_courier("First Courier", CourierAvailability.BUSY)
+        other_courier = self._create_courier("Other Courier", CourierAvailability.AVAILABLE)
+
+        for index, status in enumerate((OrderStatus.ACCEPTED, OrderStatus.PICKED_UP)):
+            order = Order(
+                number=f"DECLINE-{index}",
+                from_store_id=self.source_store.id,
+                to_store_id=self.requester_store.id,
+                created_by=self.manager.id,
+                courier_id=first_courier.id,
+                description=f"Declinable order {index}",
+                priority=OrderPriority.NORMAL,
+                status=status,
+            )
+            self.db.add(order)
+            self.db.commit()
+
+            declined = CourierService.decline_order(
+                self.db,
+                order.id,
+                first_courier.id,
+            )
+
+            self.assertEqual(declined.status, OrderStatus.WAITING_FOR_COURIER)
+            self.assertIsNone(declined.courier_id)
+            self.assertIsNone(declined.accepted_at)
+            self.assertIsNone(declined.picked_up_at)
+            self.assertNotIn(
+                declined,
+                CourierService.get_orders(self.db, first_courier.id),
+            )
+            self.assertIn(declined, CourierService.get_open_orders(self.db))
+
+            with self.assertRaisesRegex(ValueError, "belongs to another courier"):
+                CourierService.change_status(
+                    self.db,
+                    order.id,
+                    first_courier.id,
+                    OrderStatus.PICKED_UP,
+                )
+
+            accepted = CourierService.accept_order(
+                self.db,
+                order.id,
+                other_courier.id,
+            )
+            self.assertEqual(accepted.status, OrderStatus.ACCEPTED)
+            self.assertEqual(accepted.courier_id, other_courier.id)
+
+            with self.assertRaisesRegex(ValueError, "belongs to another courier"):
+                CourierService.change_status(
+                    self.db,
+                    order.id,
+                    first_courier.id,
+                    OrderStatus.PICKED_UP,
+                )
+
+        self.assertEqual(
+            first_courier.availability,
+            CourierAvailability.AVAILABLE,
+        )
+
+    def _create_courier(
+        self,
+        name: str,
+        availability: CourierAvailability,
+    ) -> User:
+        courier = User(
+            telegram_id=2000 + self.db.query(User).count(),
+            full_name=name,
+            role=UserRole.COURIER,
+            status=UserStatus.ACTIVE,
+            availability=availability,
+        )
+        self.db.add(courier)
+        self.db.commit()
+        return courier
 
 
 if __name__ == "__main__":
