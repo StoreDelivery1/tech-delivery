@@ -83,7 +83,7 @@ class TestStartAccess(unittest.TestCase):
         message = _FakeMessage(user_id=23)
         manager = User(
             full_name="Active Manager",
-            role=UserRole.MANAGER,
+            role=UserRole.SELLER,
             status=UserStatus.ACTIVE,
             telegram_id=23,
             store_id=1,
@@ -95,7 +95,7 @@ class TestStartAccess(unittest.TestCase):
                     with patch("app.bot.handlers.start.ManagerService.get_my_created_orders", return_value=([], [])):
                         asyncio.run(start_handler(message, state))
 
-        self.assertIn("Менеджер", message.answers[0])
+        self.assertIn("Продавець-консультант", message.answers[0])
         self.assertEqual(len(message.answers), 1)
         self.assertTrue(any("Створити заявку" in button.text for row in message.reply_markups[0].keyboard for button in row))
 
@@ -136,7 +136,7 @@ class TestStartAccess(unittest.TestCase):
         message = _FakeMessage(user_id=26)
         manager = User(
             full_name="Unassigned Manager",
-            role=UserRole.MANAGER,
+            role=UserRole.SELLER,
             status=UserStatus.ACTIVE,
             telegram_id=26,
         )
@@ -165,7 +165,7 @@ class TestStartAccess(unittest.TestCase):
                     with patch("app.bot.handlers.start.ManagerService.get_my_created_orders", return_value=([], [])):
                         asyncio.run(start_handler(message, state))
 
-        self.assertIn("Менеджер", message.answers[0])
+        self.assertIn("Продавець-консультант", message.answers[0])
         self.assertIsNotNone(message.reply_markups[0])
 
     def test_seller_without_store_is_denied(self):
@@ -218,7 +218,7 @@ class TestStartAccess(unittest.TestCase):
         message = _FakeMessage(user_id=29)
         manager = User(
             full_name="Active Manager",
-            role=UserRole.MANAGER,
+            role=UserRole.SELLER,
             status=UserStatus.ACTIVE,
             telegram_id=29,
             store_id=1,
@@ -230,7 +230,7 @@ class TestStartAccess(unittest.TestCase):
                     with patch("app.bot.handlers.start.ManagerService.get_my_created_orders", side_effect=RuntimeError("query failed")):
                         asyncio.run(start_handler(message, state))
 
-        self.assertIn("Менеджер", message.answers[0])
+        self.assertIn("Продавець-консультант", message.answers[0])
         self.assertIsNotNone(message.reply_markups[0])
         self.assertEqual(len(message.answers), 1)
 
@@ -251,7 +251,7 @@ class TestStartAccess(unittest.TestCase):
         setup_db.commit()
         manager = User(
             full_name="Active Manager",
-            role=UserRole.MANAGER,
+            role=UserRole.SELLER,
             status=UserStatus.ACTIVE,
             telegram_id=31,
             store_id=store.id,
@@ -279,7 +279,7 @@ class TestStartAccess(unittest.TestCase):
 
         self.assertEqual(len(sessions), 2)
         self.assertFalse(sessions[1].in_transaction())
-        self.assertIn("Менеджер", message.answers[0])
+        self.assertIn("Продавець-консультант", message.answers[0])
         self.assertIsNotNone(message.reply_markups[0])
 
         verification_db = session_factory()

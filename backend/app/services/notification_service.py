@@ -335,14 +335,14 @@ class NotificationService:
         if order.to_store is None:
             return
 
-        from app.models.user import MANAGER_ROLES, User, UserStatus
+        from app.models.user import STORE_MANAGEMENT_ROLES, User, UserStatus
 
         # Get all managers assigned to destination store
         managers = (
             db.query(User)
             .filter(
                 User.store_id == order.to_store_id,
-                User.role.in_(MANAGER_ROLES),
+                User.role.in_(STORE_MANAGEMENT_ROLES),
                 User.status == UserStatus.ACTIVE,
                 User.telegram_id.isnot(None),
             )
@@ -409,13 +409,13 @@ class NotificationService:
         if order.to_store is None:
             return
 
-        from app.models.user import MANAGER_ROLES, User, UserStatus
+        from app.models.user import STORE_MANAGEMENT_ROLES, User, UserStatus
 
         managers = (
             db.query(User)
             .filter(
                 User.store_id == order.to_store_id,
-                User.role.in_(MANAGER_ROLES),
+                User.role.in_(STORE_MANAGEMENT_ROLES),
                 User.status == UserStatus.ACTIVE,
                 User.telegram_id.isnot(None),
             )
@@ -495,13 +495,13 @@ class NotificationService:
         if order.to_store is None or order.courier is None:
             return
 
-        from app.models.user import MANAGER_ROLES, User, UserStatus
+        from app.models.user import STORE_MANAGEMENT_ROLES, User, UserStatus
 
         managers = (
             db.query(User)
             .filter(
                 User.store_id == order.to_store_id,
-                User.role.in_(MANAGER_ROLES),
+                User.role.in_(STORE_MANAGEMENT_ROLES),
                 User.status == UserStatus.ACTIVE,
                 User.telegram_id.isnot(None),
             )

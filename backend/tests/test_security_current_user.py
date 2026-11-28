@@ -20,7 +20,7 @@ class TestCurrentUserSecurity(unittest.TestCase):
         inactive_user = User(
             id=1,
             full_name="Inactive",
-            role=UserRole.MANAGER,
+            role=UserRole.SELLER,
             status=UserStatus.INACTIVE,
             telegram_id=100,
         )

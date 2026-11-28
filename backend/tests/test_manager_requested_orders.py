@@ -46,7 +46,7 @@ class TestManagerRequestedOrders(unittest.TestCase):
             telegram_id=1000 + store.id,
             username=name.lower(),
             full_name=name,
-            role=UserRole.MANAGER,
+            role=UserRole.SELLER,
             status=UserStatus.ACTIVE,
             store_id=store.id,
         )
@@ -341,7 +341,7 @@ class TestManagerRequestedOrders(unittest.TestCase):
             telegram_id=9100,
             username="unassigned",
             full_name="Unassigned Manager",
-            role=UserRole.MANAGER,
+            role=UserRole.SELLER,
             status=UserStatus.ACTIVE,
         )
         self.db.add(unassigned_manager)

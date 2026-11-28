@@ -9,12 +9,17 @@ from app.database.base import Base
 
 class UserRole(str, enum.Enum):
     ADMIN = "ADMIN"
-    MANAGER = "MANAGER"
     COURIER = "COURIER"
     SELLER = "SELLER"
+    SENIOR_SELLER = "SENIOR_SELLER"
+    DEPUTY_SENIOR_SELLER = "DEPUTY_SENIOR_SELLER"
 
 
-MANAGER_ROLES = (UserRole.MANAGER, UserRole.SELLER)
+STORE_MANAGEMENT_ROLES = (
+    UserRole.SELLER,
+    UserRole.SENIOR_SELLER,
+    UserRole.DEPUTY_SENIOR_SELLER,
+)
 
 
 class UserStatus(str, enum.Enum):

@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.models.order import Order, OrderStatus
 from app.models.store import Store
-from app.models.user import User, UserRole
+from app.models.user import STORE_MANAGEMENT_ROLES, User, UserRole
 
 
 class AdminService:
@@ -19,7 +19,7 @@ class AdminService:
 
         managers = (
             db.query(User)
-            .filter(User.role == UserRole.MANAGER)
+            .filter(User.role.in_(STORE_MANAGEMENT_ROLES))
             .count()
         )
 

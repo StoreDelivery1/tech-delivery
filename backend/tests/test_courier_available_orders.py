@@ -25,7 +25,7 @@ class TestCourierAvailableOrders(unittest.TestCase):
             telegram_id=1001,
             username="manager",
             full_name="Store Manager",
-            role=UserRole.MANAGER,
+            role=UserRole.SELLER,
             status=UserStatus.ACTIVE,
             store_id=self.requester_store.id,
         )
