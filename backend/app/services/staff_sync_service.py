@@ -9,6 +9,8 @@ from app.core.store_location_mapping import (
     NON_STORE_COURIER_DEPARTMENTS,
     SHEET_LOCATION_STORE_NAMES,
     UNRESOLVED_SHEET_LOCATIONS,
+    is_excluded_location,
+    normalize_location_name,
 )
 from app.models.store import Store
 from app.models.user import User, UserRole, UserStatus
@@ -243,7 +245,19 @@ def role_for_position(position: str) -> UserRole | None:
 
 
 def _normalized_location(value: str) -> str:
-    return " ".join(value.casefold().split())
+    return normalize_location_name(value)
+
+
+_NORMALIZED_NON_STORE_COURIER_DEPARTMENTS = {
+    _normalized_location(name) for name in NON_STORE_COURIER_DEPARTMENTS
+}
+
+
+def _normalized_sheet_location_store_names() -> dict[str, str]:
+    return {
+        _normalized_location(alias): target
+        for alias, target in SHEET_LOCATION_STORE_NAMES.items()
+    }
 
 
 def _location_matches(stores: list[Store], name: str) -> list[Store]:
@@ -259,17 +273,28 @@ def _resolve_location(
     stores: list[Store],
     location_name: str,
 ) -> tuple[Store | None, str, str | None]:
+    if is_excluded_location(location_name):
+        return None, "unresolved", "Location is excluded from staff synchronization."
+
     unresolved_reason = UNRESOLVED_SHEET_LOCATIONS.get(location_name)
     if unresolved_reason is not None:
         return None, "unresolved", unresolved_reason
 
-    if location_name in NON_STORE_COURIER_DEPARTMENTS:
+    if _normalized_location(location_name) in _NORMALIZED_NON_STORE_COURIER_DEPARTMENTS:
         return None, "non_store_courier_department", None
 
-    target_store_name = SHEET_LOCATION_STORE_NAMES.get(location_name, location_name)
+    normalized_aliases = _normalized_sheet_location_store_names()
+    target_store_name = normalized_aliases.get(
+        _normalized_location(location_name),
+        location_name,
+    )
     matches = _location_matches(stores, target_store_name)
     if len(matches) == 1:
-        resolution = "alias" if location_name in SHEET_LOCATION_STORE_NAMES else "exact"
+        resolution = (
+            "alias"
+            if _normalized_location(location_name) in normalized_aliases
+            else "exact"
+        )
         return matches[0], resolution, None
     if len(matches) > 1:
         return None, "unresolved", (
@@ -312,17 +337,21 @@ def sync_staff_rows(
     report = SyncReport(rows_found=rows_found)
     stores = StoreService.get_stores(db)
     stores_by_id = {store.id: store for store in stores}
+    normalized_aliases = _normalized_sheet_location_store_names()
     override_store = None
-    if store_id_override is not None:
-        override_store = stores_by_id.get(store_id_override)
-        if override_store is None:
-            raise ValueError(f"Store ID {store_id_override} does not exist")
 
     report.alias_rows_available = sum(
         1
         for row in rows
-        if row.store_name in SHEET_LOCATION_STORE_NAMES
-        and len(_location_matches(stores, SHEET_LOCATION_STORE_NAMES[row.store_name])) == 1
+        if _normalized_location(row.store_name)
+        in normalized_aliases
+        and len(
+            _location_matches(
+                stores,
+                normalized_aliases[_normalized_location(row.store_name)],
+            )
+        )
+        == 1
     )
     valid_ids = [row.telegram_id for row in rows if row.telegram_id is not None]
     duplicate_ids = {
@@ -356,13 +385,10 @@ def sync_staff_rows(
             logger.warning("Skipped %s", message)
             continue
 
-        if override_store is not None:
-            store, resolution, resolution_reason = override_store, "store_override", None
-        else:
-            store, resolution, resolution_reason = _resolve_location(
-                stores,
-                row.store_name,
-            )
+        store, resolution, resolution_reason = _resolve_location(
+            stores,
+            row.store_name,
+        )
         if resolution == "non_store_courier_department":
             report.non_store_department_rows += 1
             logger.info(
@@ -379,6 +405,11 @@ def sync_staff_rows(
             report.skipped += 1
             logger.warning("Skipped %s", message)
             continue
+        elif store_id_override is not None:
+            override_store = stores_by_id.get(store_id_override)
+            if override_store is None:
+                raise ValueError(f"Store ID {store_id_override} does not exist")
+            store, resolution = override_store, "store_override"
 
         desired_role = (
             UserRole.COURIER

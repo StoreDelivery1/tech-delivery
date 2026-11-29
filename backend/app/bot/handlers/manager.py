@@ -52,7 +52,10 @@ NETWORKS = {
 
 def get_manager_order_error(manager) -> str:
     if getattr(manager, "store_id", None) is None:
-        return "❌ Ви не прив'язані до жодного магазину.\n\nБудь ласка, зверніться до адміністратора."
+        return (
+            "❌ Ваш обліковий запис активний, але магазин тимчасово не призначено.\n\n"
+            "Очікуйте на актуальне призначення магазину."
+        )
 
     return ""
 
@@ -270,7 +273,7 @@ async def select_store(callback: CallbackQuery, state: FSMContext):
     store_id = int(callback.data.split(":", 1)[1])
     db = SessionLocal()
     try:
-        store = StoreService.get_store(db, store_id)
+        store = StoreService.get_active_store(db, store_id)
         await state.update_data(destination_store_id=store.id, destination_store_candidates=None)
         await state.set_state(ManagerOrderState.waiting_for_description)
         await callback.message.edit_text(f"✅ Обрано магазин\n\n{format_store_name(store)}")

@@ -1,3 +1,80 @@
+import unicodedata
+
+
+EXCLUDED_STORE_IDS = frozenset({31, 39, 40, 43, 44, 54, 58})
+
+EXCLUDED_STORE_NAMES = frozenset(
+    {
+        "ТРЦ Victoria Gardens (Паркінг)",
+        "ТРЦ Victoria Gardens",
+        "Victoria Gardens",
+        "Victoria Gardens 2",
+        "ТРЦ King Cross",
+        "King Cross",
+        "ТЦ Great",
+    }
+)
+
+EXCLUDED_SHEET_LOCATIONS = frozenset(
+    {
+        "King Cross",
+        "ТРЦ King Cross",
+        "Appleroom Львів (ТРЦ King Cross)",
+        "Ябко Львів King Cross",
+        "Victoria Gardens",
+        "Victoria Gardens 2",
+        "ТРЦ Victoria Gardens",
+        "ТРЦ Victoria Gardens (Паркінг)",
+        "Appleroom Львів (ТРЦ Victoria Gardens [Паркінг])",
+        "Appleroom Львів (ТРЦ Victoria Gardens)",
+        "Ябко Львів (Victoria Gardens 2)",
+        "Ябко Львів (Victoria Gardens)",
+        "Great",
+        "ТЦ Great",
+        "Ябко Львів (ТЦ Great)",
+    }
+)
+
+
+def normalize_location_name(value: str) -> str:
+    value = unicodedata.normalize("NFKC", value).casefold().strip()
+    value = value.translate(
+        str.maketrans(
+            {
+                "\u2018": "",
+                "\u2019": "",
+                "\u201b": "",
+                "\u02bb": "",
+                "\u02bc": "",
+                "\u0060": "",
+                "\u00b4": "",
+            }
+        )
+    )
+    value = "".join(
+        " " if unicodedata.category(char).startswith(("P", "Z")) else char
+        for char in value
+    )
+    return " ".join(value.split())
+
+
+_EXCLUDED_NORMALIZED_LOCATIONS = {
+    normalize_location_name(location)
+    for location in EXCLUDED_STORE_NAMES | EXCLUDED_SHEET_LOCATIONS
+}
+_EXCLUDED_COMPACT_LOCATIONS = {
+    location.replace(" ", "") for location in _EXCLUDED_NORMALIZED_LOCATIONS
+}
+
+
+def is_excluded_location(value: str) -> bool:
+    normalized = normalize_location_name(value)
+    return (
+        normalized in _EXCLUDED_NORMALIZED_LOCATIONS
+        or normalized.replace(" ", "") in _EXCLUDED_COMPACT_LOCATIONS
+    )
+
+
 SHEET_LOCATION_STORE_NAMES = {
     "Гавришкевича": "Гавришкевича 5",
     "Гавришкевича 5": "Гавришкевича 5",
@@ -18,24 +95,11 @@ SHEET_LOCATION_STORE_NAMES = {
     "Сервісний Центр": "Сервісний Центр",
     "Відділ сервісу": "Сервісний Центр",
     "Відділ сервісу ( клієнтські ремонти)": "Сервісний Центр",
-    "King Cross": "ТРЦ King Cross",
-    "ТРЦ King Cross": "ТРЦ King Cross",
-    "Appleroom Львів (ТРЦ King Cross)": "ТРЦ King Cross",
-    "Ябко Львів King Cross": "ТРЦ King Cross",
-    "Victoria Gardens": "ТРЦ Victoria Gardens (Паркінг)",
-    "Victoria Gardens 2": "ТРЦ Victoria Gardens (Паркінг)",
-    "ТРЦ Victoria Gardens": "ТРЦ Victoria Gardens (Паркінг)",
-    "ТРЦ Victoria Gardens (Паркінг)": "ТРЦ Victoria Gardens (Паркінг)",
-    "Appleroom Львів (ТРЦ Victoria Gardens [Паркінг])": "ТРЦ Victoria Gardens (Паркінг)",
-    "Appleroom Львів (ТРЦ Victoria Gardens)": "ТРЦ Victoria Gardens (Паркінг)",
-    "Ябко Львів (Victoria Gardens 2)": "ТРЦ Victoria Gardens (Паркінг)",
-    "Ябко Львів (Victoria Gardens)": "ТРЦ Victoria Gardens (Паркінг)",
     "Appleroom Львів (ТЦ Форум)": "ТЦ Форум",
     "Ябко Львів (Привокзальна)": "Привокзальна",
     "Ябко Львів (Проспект)": "Проспект",
     "Ябко Львів (Спартак)": "Спартак",
     "Ябко Львів (ТРЦ NewPoint)": "ТРЦ NewPoint",
-    "Ябко Львів (ТЦ Great)": "ТЦ Great",
     "Ябко Львів (Форум)": "Форум",
     "Ябко Львів (ШЕВСЬКА)": "ШЕВСЬКА",
     "Львівський ГО": "ЛГО",

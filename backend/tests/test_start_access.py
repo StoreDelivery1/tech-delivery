@@ -92,8 +92,9 @@ class TestStartAccess(unittest.TestCase):
         with patch("app.bot.handlers.start.SessionLocal", return_value=_FakeDb()):
             with patch("app.bot.handlers.start.ActivationService.get_by_telegram", return_value=manager):
                 with patch("app.bot.handlers.start.ActivationService.update_last_login"):
-                    with patch("app.bot.handlers.start.ManagerService.get_my_created_orders", return_value=([], [])):
-                        asyncio.run(start_handler(message, state))
+                    with patch("app.bot.handlers.start.StoreService.get_active_store"):
+                        with patch("app.bot.handlers.start.ManagerService.get_my_created_orders", return_value=([], [])):
+                            asyncio.run(start_handler(message, state))
 
         self.assertIn("Продавець-консультант", message.answers[0])
         self.assertEqual(len(message.answers), 1)
@@ -145,7 +146,9 @@ class TestStartAccess(unittest.TestCase):
             with patch("app.bot.handlers.start.ActivationService.get_by_telegram", return_value=manager):
                 asyncio.run(start_handler(message, state))
 
-        self.assertIn("магазин не призначено", message.answers[0])
+        self.assertIn("активний", message.answers[0])
+        self.assertIn("Очікуйте на актуальне призначення магазину", message.answers[0])
+        self.assertEqual(manager.status, UserStatus.ACTIVE)
         self.assertIsNone(message.reply_markups[0])
 
     def test_seller_gets_manager_menu(self):
@@ -162,8 +165,9 @@ class TestStartAccess(unittest.TestCase):
         with patch("app.bot.handlers.start.SessionLocal", return_value=_FakeDb()):
             with patch("app.bot.handlers.start.ActivationService.get_by_telegram", return_value=seller):
                 with patch("app.bot.handlers.start.ActivationService.update_last_login"):
-                    with patch("app.bot.handlers.start.ManagerService.get_my_created_orders", return_value=([], [])):
-                        asyncio.run(start_handler(message, state))
+                    with patch("app.bot.handlers.start.StoreService.get_active_store"):
+                        with patch("app.bot.handlers.start.ManagerService.get_my_created_orders", return_value=([], [])):
+                            asyncio.run(start_handler(message, state))
 
         self.assertIn("Продавець-консультант", message.answers[0])
         self.assertIsNotNone(message.reply_markups[0])
@@ -182,7 +186,9 @@ class TestStartAccess(unittest.TestCase):
             with patch("app.bot.handlers.start.ActivationService.get_by_telegram", return_value=seller):
                 asyncio.run(start_handler(message, state))
 
-        self.assertIn("магазин не призначено", message.answers[0])
+        self.assertIn("активний", message.answers[0])
+        self.assertIn("Очікуйте на актуальне призначення магазину", message.answers[0])
+        self.assertEqual(seller.status, UserStatus.ACTIVE)
         self.assertIsNone(message.reply_markups[0])
 
     def test_missing_role_is_reported(self):
@@ -227,8 +233,9 @@ class TestStartAccess(unittest.TestCase):
         with patch("app.bot.handlers.start.SessionLocal", return_value=_FakeDb()):
             with patch("app.bot.handlers.start.ActivationService.get_by_telegram", return_value=manager):
                 with patch("app.bot.handlers.start.ActivationService.update_last_login"):
-                    with patch("app.bot.handlers.start.ManagerService.get_my_created_orders", side_effect=RuntimeError("query failed")):
-                        asyncio.run(start_handler(message, state))
+                    with patch("app.bot.handlers.start.StoreService.get_active_store"):
+                        with patch("app.bot.handlers.start.ManagerService.get_my_created_orders", side_effect=RuntimeError("query failed")):
+                            asyncio.run(start_handler(message, state))
 
         self.assertIn("Продавець-консультант", message.answers[0])
         self.assertIsNotNone(message.reply_markups[0])

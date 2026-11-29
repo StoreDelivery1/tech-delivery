@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.core.permissions import admin_required
@@ -41,7 +41,7 @@ def get_store(
         )
     except ValueError as e:
         raise HTTPException(
-            status_code=404,
+            status_code=status.HTTP_404_NOT_FOUND,
             detail=str(e),
         )
 
@@ -55,10 +55,10 @@ def create_store(
     current_user: User = Depends(admin_required),
     db: Session = Depends(get_db),
 ):
-    return StoreService.create_store(
-        db,
-        store,
-    )
+    try:
+        return StoreService.create_store(db, store)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.patch(
@@ -79,7 +79,11 @@ def update_store(
         )
     except ValueError as e:
         raise HTTPException(
-            status_code=404,
+            status_code=(
+                status.HTTP_404_NOT_FOUND
+                if str(e) == "Store not found"
+                else status.HTTP_409_CONFLICT
+            ),
             detail=str(e),
         )
 
@@ -104,6 +108,10 @@ def delete_store(
 
     except ValueError as e:
         raise HTTPException(
-            status_code=404,
+            status_code=(
+                status.HTTP_404_NOT_FOUND
+                if str(e) == "Store not found"
+                else status.HTTP_409_CONFLICT
+            ),
             detail=str(e),
-        )
+        ) from e

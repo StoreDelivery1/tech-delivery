@@ -10,14 +10,15 @@ from aiogram.types import Message, CallbackQuery
 from app.database.session import SessionLocal
 from app.models.user import UserStatus
 from app.services.activation_service import ActivationService
+from app.services.store_service import StoreService
 
 
 INACTIVE_ACCOUNT_MESSAGE = (
     "Ваш обліковий запис неактивний. Зверніться до адміністратора."
 )
 MANAGER_STORE_REQUIRED_MESSAGE = (
-    "Ваш обліковий запис менеджера не прив'язаний до магазину. "
-    "Зверніться до адміністратора."
+    "Ваш обліковий запис активний, але магазин тимчасово не призначено. "
+    "Очікуйте на актуальне призначення магазину."
 )
 
 
@@ -78,6 +79,11 @@ class ManagerFilter(BaseFilter):
             if manager is None:
                 return False
             if manager.store_id is None:
+                await _notify_access_denied(update, MANAGER_STORE_REQUIRED_MESSAGE)
+                return False
+            try:
+                StoreService.get_active_store(db, manager.store_id)
+            except ValueError:
                 await _notify_access_denied(update, MANAGER_STORE_REQUIRED_MESSAGE)
                 return False
             return True

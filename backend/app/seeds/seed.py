@@ -1,6 +1,24 @@
 from app.database.session import SessionLocal
+from app.core.store_location_mapping import (
+    EXCLUDED_STORE_IDS,
+    is_excluded_location,
+)
 from app.models.store import Store, StoreNetwork
 from app.models.user import STORE_MANAGEMENT_ROLES, User, UserRole, UserStatus
+
+
+def _add_missing_stores(db, stores: list[Store]) -> None:
+    existing_keys = {
+        (store.network, store.name.casefold())
+        for store in db.query(Store).all()
+    }
+    for store in stores:
+        if store.id in EXCLUDED_STORE_IDS or is_excluded_location(store.name):
+            continue
+        key = (store.network, store.name.casefold())
+        if key not in existing_keys:
+            db.add(store)
+            existing_keys.add(key)
 
 
 def seed():
@@ -10,24 +28,7 @@ def seed():
     try:
         # ---------- Stores ----------
 
-        existing_store_ids = [store.id for store in db.query(Store).all()]
-        if existing_store_ids:
-            db.query(User).filter(User.store_id.in_(existing_store_ids)).update(
-                {User.store_id: None},
-                synchronize_session=False,
-            )
-            db.query(Store).delete(synchronize_session=False)
-
         stores = [
-            Store(
-                name="ТРЦ Victoria Gardens (Паркінг)",
-                address="Гавришкевича 5",
-                city="Львів",
-                latitude=49.809,
-                longitude=23.973,
-                network=StoreNetwork.APPLE_ROOM,
-                is_active=True,
-            ),
             Store(
                 name="Гавришкевича 5",
                 address="Гавришкевича 5",
@@ -101,24 +102,6 @@ def seed():
                 is_active=True,
             ),
             Store(
-                name="ТРЦ King Cross",
-                address="Стрийська 30",
-                city="Львів",
-                latitude=49.774,
-                longitude=24.015,
-                network=StoreNetwork.APPLE_ROOM,
-                is_active=True,
-            ),
-            Store(
-                name="ТРЦ Victoria Gardens",
-                address="Кульпарківська 226А",
-                city="Львів",
-                latitude=49.809,
-                longitude=23.973,
-                network=StoreNetwork.APPLE_ROOM,
-                is_active=True,
-            ),
-            Store(
                 name="ТРЦ Спартак",
                 address="ТРЦ Спартак",
                 city="Львів",
@@ -134,24 +117,6 @@ def seed():
                 latitude=49.850,
                 longitude=24.026,
                 network=StoreNetwork.APPLE_ROOM,
-                is_active=True,
-            ),
-            Store(
-                name="Victoria Gardens",
-                address="Кульпарківська 226А",
-                city="Львів",
-                latitude=49.809,
-                longitude=23.973,
-                network=StoreNetwork.JABKO,
-                is_active=True,
-            ),
-            Store(
-                name="Victoria Gardens 2",
-                address="Кульпарківська 226А",
-                city="Львів",
-                latitude=49.809,
-                longitude=23.974,
-                network=StoreNetwork.JABKO,
                 is_active=True,
             ),
             Store(
@@ -236,15 +201,6 @@ def seed():
                 is_active=True,
             ),
             Store(
-                name="ТЦ Great",
-                address="ТЦ Great",
-                city="Львів",
-                latitude=49.828,
-                longitude=24.007,
-                network=StoreNetwork.JABKO,
-                is_active=True,
-            ),
-            Store(
                 name="Форум",
                 address="Форум",
                 city="Львів",
@@ -271,21 +227,21 @@ def seed():
                 network=StoreNetwork.JABKO,
                 is_active=True,
             ),
-            Store(
-                name="King Cross",
-                address="Стрийська 30",
-                city="Львів",
-                latitude=49.774,
-                longitude=24.015,
-                network=StoreNetwork.JABKO,
-                is_active=True,
-            ),
         ]
 
-        db.add_all(stores)
+        _add_missing_stores(db, stores)
         db.commit()
 
-        first_store = db.query(Store).order_by(Store.id).first()
+        first_store = next(
+            (
+                store
+                for store in db.query(Store).order_by(Store.id)
+                if store.is_active
+                and store.id not in EXCLUDED_STORE_IDS
+                and not is_excluded_location(store.name)
+            ),
+            None,
+        )
 
         print("✓ Stores created")
 
@@ -326,7 +282,7 @@ def seed():
                 full_name="Main Manager",
                 role=UserRole.SELLER,
                 status=UserStatus.ACTIVE,
-                store_id=first_store.id,
+                store_id=first_store.id if first_store is not None else None,
             )
 
             db.add(manager)
@@ -349,7 +305,7 @@ def seed():
                 full_name="Main Courier",
                 role=UserRole.COURIER,
                 status=UserStatus.ACTIVE,
-                store_id=first_store.id,
+                store_id=first_store.id if first_store is not None else None,
             )
 
             db.add(courier)

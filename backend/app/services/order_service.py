@@ -5,6 +5,7 @@ from app.models.user import User
 from app.schemas.order import OrderCreate
 from app.services.order_number_service import OrderNumberService
 from app.services.order_status_service import OrderStatusService
+from app.services.store_service import StoreService
 
 
 class OrderService:
@@ -22,6 +23,9 @@ class OrderService:
         """Create a regular delivery with an explicit route for product orders."""
         if current_user.store_id is None:
             raise ValueError("Manager has no assigned store.")
+
+        StoreService.get_active_store(db, from_store_id)
+        StoreService.get_active_store(db, to_store_id)
 
         if to_store_id != current_user.store_id:
             raise ValueError("Destination store must be the manager's assigned store.")
@@ -56,6 +60,9 @@ class OrderService:
             raise ValueError(
                 "Manager has no assigned store."
             )
+
+        StoreService.get_active_store(db, current_user.store_id)
+        StoreService.get_active_store(db, order.to_store_id)
 
         new_order = Order(
             number=OrderNumberService.generate(db),

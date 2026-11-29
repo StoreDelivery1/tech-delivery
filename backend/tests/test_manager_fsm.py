@@ -15,7 +15,8 @@ class TestManagerFSM(unittest.TestCase):
 
         self.assertEqual(
             get_manager_order_error(Manager()),
-            "❌ Ви не прив'язані до жодного магазину.\n\nБудь ласка, зверніться до адміністратора.",
+            "❌ Ваш обліковий запис активний, але магазин тимчасово не призначено.\n\n"
+            "Очікуйте на актуальне призначення магазину.",
         )
 
     def test_control_messages_are_not_priority(self):

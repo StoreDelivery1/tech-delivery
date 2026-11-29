@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.permissions import manager_required
@@ -44,11 +44,14 @@ def create_order(
     current_user: User = Depends(manager_required),
     db: Session = Depends(get_db),
 ):
-    return ManagerService.create_order(
-        db,
-        current_user.id,
-        order,
-    )
+    try:
+        return ManagerService.create_order(
+            db,
+            current_user.id,
+            order,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get(

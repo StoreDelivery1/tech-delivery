@@ -1,9 +1,12 @@
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, status
+from sqlalchemy.orm import Session
 
+from app.dependencies import get_db
 from app.core.security import get_current_user
 from app.models.user import STORE_MANAGEMENT_ROLES, User, UserRole
+from app.services.store_service import StoreService
 
 
 def require_roles(
@@ -38,6 +41,7 @@ def manager_required(
         User,
         Depends(get_current_user),
     ],
+    db: Session = Depends(get_db),
 ) -> User:
 
     require_roles(current_user, *STORE_MANAGEMENT_ROLES)
@@ -47,6 +51,13 @@ def manager_required(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Manager must be assigned to a store",
         )
+    try:
+        StoreService.get_active_store(db, current_user.store_id)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Manager must be assigned to an active store",
+        ) from exc
 
     return current_user
 

@@ -1,22 +1,39 @@
 from sqlalchemy import or_
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.store_location_mapping import (
+    EXCLUDED_STORE_IDS,
+    is_excluded_location,
+)
+from app.database.base import Base
+from app.models.order import Order
 from app.models.store import Store, StoreNetwork
+from app.models.user import User
 from app.schemas.store import StoreCreate
 
 
 class StoreService:
 
     @staticmethod
+    def is_available_for_work(store: Store) -> bool:
+        return (
+            store.is_active
+            and store.id not in EXCLUDED_STORE_IDS
+            and not is_excluded_location(store.name)
+        )
+
+    @staticmethod
     def get_stores(
         db: Session,
     ) -> list[Store]:
 
-        return (
+        stores = (
             db.query(Store)
             .order_by(Store.id)
             .all()
         )
+        return [store for store in stores if StoreService.is_available_for_work(store)]
 
     @staticmethod
     def get_store(
@@ -32,6 +49,16 @@ class StoreService:
         return store
 
     @staticmethod
+    def get_active_store(
+        db: Session,
+        store_id: int,
+    ) -> Store:
+        store = StoreService.get_store(db, store_id)
+        if not StoreService.is_available_for_work(store):
+            raise ValueError("Store is not available for new operations")
+        return store
+
+    @staticmethod
     def get_stores_by_network(
         db: Session,
         network: StoreNetwork | str,
@@ -40,12 +67,13 @@ class StoreService:
         if isinstance(network, str):
             network = StoreNetwork(network)
 
-        return (
+        stores = (
             db.query(Store)
             .filter(Store.network == network)
             .order_by(Store.id)
             .all()
         )
+        return [store for store in stores if StoreService.is_available_for_work(store)]
 
     @staticmethod
     def search_stores(
@@ -64,7 +92,7 @@ class StoreService:
 
         like_query = f"%{normalized_query}%"
 
-        return (
+        stores = (
             db.query(Store)
             .filter(Store.network == network)
             .filter(
@@ -77,12 +105,15 @@ class StoreService:
             .order_by(Store.id)
             .all()
         )
+        return [store for store in stores if StoreService.is_available_for_work(store)]
 
     @staticmethod
     def create_store(
         db: Session,
         store: StoreCreate,
     ) -> Store:
+        if is_excluded_location(store.name):
+            raise ValueError("This store location is excluded from the system")
 
         new_store = Store(
             **store.model_dump(),
@@ -105,6 +136,10 @@ class StoreService:
             db,
             store_id,
         )
+        if store_id in EXCLUDED_STORE_IDS or is_excluded_location(store.name):
+            raise ValueError("This store location is excluded from the system")
+        if is_excluded_location(data.name):
+            raise ValueError("This store location is excluded from the system")
 
         for key, value in data.model_dump().items():
             setattr(store, key, value)
@@ -124,6 +159,33 @@ class StoreService:
             db,
             store_id,
         )
+
+        if store_id in EXCLUDED_STORE_IDS or is_excluded_location(store.name):
+            raise ValueError("This store location cannot be physically deleted")
+
+        reference_tables = {
+            table.name: table
+            for table in (
+                *Base.metadata.tables.values(),
+                Order.__table__,
+                User.__table__,
+            )
+        }
+        for table in reference_tables.values():
+            if table.name == Store.__tablename__:
+                continue
+            for column in table.columns:
+                if any(
+                    foreign_key.target_fullname == f"{Store.__tablename__}.id"
+                    for foreign_key in column.foreign_keys
+                ):
+                    has_reference = db.execute(
+                        select(column).where(column == store_id).limit(1)
+                    ).first()
+                    if has_reference is not None:
+                        raise ValueError(
+                            "Store cannot be deleted while dependent records exist"
+                        )
 
         db.delete(store)
         db.commit()

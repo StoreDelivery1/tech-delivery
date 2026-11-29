@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 from app.models.user import STORE_MANAGEMENT_ROLES, User, UserRole
 from app.schemas.user import UserCreate, UserUpdate
 from app.services.activation_service import ActivationService
+from app.services.store_service import StoreService
 
 
 class UserService:
@@ -37,6 +38,7 @@ class UserService:
         user: UserCreate,
     ) -> User:
 
+        UserService._validate_store_assignment(db, user.store_id)
         normalized_data = UserService._normalize_user_data(user)
         new_user = User(**normalized_data)
 
@@ -89,6 +91,7 @@ class UserService:
         data: UserUpdate,
     ) -> User:
 
+        UserService._validate_store_assignment(db, data.store_id)
         update_data = UserService._normalize_user_data(data)
         UserService._normalize_user_instance(user, update_data)
 
@@ -96,6 +99,14 @@ class UserService:
         db.refresh(user)
 
         return user
+
+    @staticmethod
+    def _validate_store_assignment(
+        db: Session,
+        store_id: int | None,
+    ) -> None:
+        if store_id is not None:
+            StoreService.get_active_store(db, store_id)
 
     @staticmethod
     def delete(

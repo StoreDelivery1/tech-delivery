@@ -48,10 +48,10 @@ def create_user(
     current_user: User = Depends(admin_required),
     db: Session = Depends(get_db),
 ):
-    return UserService.create(
-        db,
-        user,
-    )
+    try:
+        return UserService.create(db, user)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get(

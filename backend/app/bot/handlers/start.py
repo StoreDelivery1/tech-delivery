@@ -15,6 +15,7 @@ from app.database.session import SessionLocal
 from app.models.user import STORE_MANAGEMENT_ROLES, UserRole, UserStatus
 from app.services.activation_service import ActivationService
 from app.services.manager_service import ManagerService
+from app.services.store_service import StoreService
 
 logger = logging.getLogger(__name__)
 
@@ -48,10 +49,18 @@ async def start_handler(
             )
             reply_markup = admin_main_menu()
         elif user.role in STORE_MANAGEMENT_ROLES:
-            if user.store_id is None:
+            has_available_store = False
+            if user.store_id is not None:
+                try:
+                    StoreService.get_active_store(db, user.store_id)
+                    has_available_store = True
+                except ValueError:
+                    pass
+
+            if not has_available_store:
                 response_text = (
-                    "Ваш обліковий запис знайдено, але магазин не призначено. "
-                    "Зверніться до адміністратора."
+                    "Ваш обліковий запис активний, але магазин тимчасово не призначено. "
+                    "Очікуйте на актуальне призначення магазину."
                 )
             else:
                 counts_db = None

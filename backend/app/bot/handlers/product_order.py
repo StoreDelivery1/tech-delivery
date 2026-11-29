@@ -100,9 +100,10 @@ async def select_product_source_store(callback: CallbackQuery, state: FSMContext
     store_id = int(callback.data.split(":", 1)[1])
     db = SessionLocal()
     try:
-        store = StoreService.get_store(db, store_id)
-        if not store.is_active:
-            await callback.answer("❌ Магазин недоступний", show_alert=True)
+        try:
+            store = StoreService.get_active_store(db, store_id)
+        except ValueError as exc:
+            await callback.answer(f"❌ {exc}", show_alert=True)
             return
         await state.update_data(source_store_id=store.id, source_store=store)
         await state.set_state(ProductOrderState.waiting_for_description)
@@ -136,8 +137,19 @@ async def select_product_size(callback: CallbackQuery, state: FSMContext):
     db = SessionLocal()
     try:
         data["size"] = size
-        data["source_store"] = StoreService.get_store(db, data["source_store_id"])
-        data["destination_store"] = StoreService.get_store(db, data["destination_store_id"])
+        try:
+            data["source_store"] = StoreService.get_active_store(
+                db,
+                data["source_store_id"],
+            )
+            data["destination_store"] = StoreService.get_active_store(
+                db,
+                data["destination_store_id"],
+            )
+        except ValueError as exc:
+            await callback.answer(f"❌ {exc}", show_alert=True)
+            await state.clear()
+            return
         await state.update_data(size=size)
         await state.set_state(ProductOrderState.waiting_for_confirmation)
         await callback.message.edit_text(
@@ -168,14 +180,19 @@ async def confirm_product_order(callback: CallbackQuery, state: FSMContext):
             await state.clear()
             return
 
-        order = OrderService.create_order_with_stores(
-            db=db,
-            current_user=manager,
-            from_store_id=data["source_store_id"],
-            to_store_id=manager.store_id,
-            description=data["description"],
-            size=data["size"],
-        )
+        try:
+            order = OrderService.create_order_with_stores(
+                db=db,
+                current_user=manager,
+                from_store_id=data["source_store_id"],
+                to_store_id=manager.store_id,
+                description=data["description"],
+                size=data["size"],
+            )
+        except ValueError as exc:
+            await state.clear()
+            await callback.answer(f"❌ {exc}", show_alert=True)
+            return
         order = OrderStatusService._ensure_order_loaded(db, order)
         message_id = await NotificationService.notify_order_created(bot, order)
         if message_id:

@@ -10,11 +10,13 @@ from app.models.store import Store, StoreNetwork
 from app.models.user import User, UserRole, UserStatus
 from app.bot.utils.store_formatter import display_store_name
 from app.core.store_location_mapping import (
+    EXCLUDED_SHEET_LOCATIONS,
     NON_STORE_COURIER_DEPARTMENTS,
     SHEET_LOCATION_DISPLAY_NAMES,
     SHEET_LOCATION_STORE_NAMES,
     STORE_NAME_DISPLAY_NAMES,
     UNRESOLVED_SHEET_LOCATIONS,
+    is_excluded_location,
 )
 from app.services.staff_sync_service import parse_staff_rows, role_for_position, sync_staff_rows
 
@@ -138,31 +140,22 @@ class TestStaffSyncService(unittest.TestCase):
             "Appleroom Львів (Городоцька 3)",
             "Appleroom Львів (Пр. Шевченка 3)",
             "Appleroom Львів (Пр.Свободи 9)",
-            "Appleroom Львів (ТРЦ King Cross)",
-            "Appleroom Львів (ТРЦ Victoria Gardens [Паркінг])",
-            "Appleroom Львів (ТРЦ Victoria Gardens)",
             "Appleroom Львів (ТЦ Форум)",
-            "Ябко Львів (Victoria Gardens 2)",
-            "Ябко Львів (Victoria Gardens)",
             "Ябко Львів (ГОРОДОЦЬКА)",
             "Ябко Львів (Привокзальна)",
             "Ябко Львів (Проспект)",
             "Ябко Львів (Спартак)",
             "Ябко Львів (ТРЦ NewPoint)",
-            "Ябко Львів (ТЦ Great)",
             "Ябко Львів (Форум)",
             "Ябко Львів (ШЕВСЬКА)",
-            "Ябко Львів King Cross",
             "Відділ сервісу ( клієнтські ремонти)",
             "Львівський ГО",
         }
         self.assertTrue(previous_sheet_aliases.issubset(SHEET_LOCATION_STORE_NAMES))
+        self.assertTrue(EXCLUDED_SHEET_LOCATIONS.isdisjoint(SHEET_LOCATION_STORE_NAMES))
+        self.assertTrue(all(is_excluded_location(location) for location in EXCLUDED_SHEET_LOCATIONS))
         self.assertEqual(SHEET_LOCATION_STORE_NAMES["Відділ сервісу"], "Сервісний Центр")
         self.assertEqual(SHEET_LOCATION_STORE_NAMES["Гавришкевича"], "Гавришкевича 5")
-        self.assertEqual(
-            SHEET_LOCATION_STORE_NAMES["Appleroom Львів (ТРЦ Victoria Gardens)"],
-            "ТРЦ Victoria Gardens (Паркінг)",
-        )
         self.assertEqual(UNRESOLVED_SHEET_LOCATIONS, {})
         self.assertEqual(
             NON_STORE_COURIER_DEPARTMENTS,
@@ -213,7 +206,7 @@ class TestStaffSyncService(unittest.TestCase):
                 HEADERS,
                 self.sheet_row(
                     username="Turkovetss",
-                    store="Unmapped department",
+                    store="Test Store",
                 ),
                 self.sheet_row(
                     full_name="Other Employee",
@@ -261,7 +254,7 @@ class TestStaffSyncService(unittest.TestCase):
                     full_name="Selected Employee",
                     username="selected_user",
                     telegram_id="123456",
-                    store="Unmapped department",
+                    store="Test Store",
                 ),
                 self.sheet_row(
                     full_name="Other Employee",
@@ -327,6 +320,186 @@ class TestStaffSyncService(unittest.TestCase):
         self.assertEqual(report.unresolved_locations, {"Відділ аксесуарів": 1})
         self.assertEqual(report.create_required_locations, {})
         self.assertEqual(self.db.query(Store).count(), 1)
+
+    def test_excluded_aliases_skip_new_users_before_store_override(self):
+        for index, location in enumerate(sorted(EXCLUDED_SHEET_LOCATIONS), start=1):
+            username = f"new_employee_{index}"
+            with patch(
+                "app.services.staff_sync_service.ActivationService.get_by_telegram",
+                side_effect=AssertionError("excluded row must not look up users"),
+            ):
+                report = sync_staff_rows(
+                    self.db,
+                    [
+                        HEADERS,
+                        self.sheet_row(
+                            username=username,
+                            store=location,
+                            telegram_id=str(700000 + index),
+                        ),
+                    ],
+                    dry_run=False,
+                    only_username=username,
+                    store_id_override=999999 if index == 1 else self.store.id,
+                )
+
+            self.assertEqual(report.skipped, 1, location)
+            self.assertEqual(report.created, 0, location)
+            self.assertEqual(report.updated, 0, location)
+            self.assertIsNone(
+                self.db.query(User)
+                .filter(User.telegram_id == 700000 + index)
+                .first(),
+                location,
+            )
+
+    def test_excluded_aliases_do_not_change_existing_users(self):
+        user = User(
+            telegram_id=7654321,
+            username="existing_employee",
+            full_name="Original Name",
+            role=UserRole.SENIOR_SELLER,
+            status=UserStatus.ACTIVE,
+            store_id=self.store.id,
+        )
+        self.db.add(user)
+        self.db.commit()
+
+        for location in sorted(EXCLUDED_SHEET_LOCATIONS):
+            with patch(
+                "app.services.staff_sync_service.ActivationService.get_by_telegram",
+                side_effect=AssertionError("excluded row must not look up users"),
+            ):
+                report = sync_staff_rows(
+                    self.db,
+                    [
+                        HEADERS,
+                        self.sheet_row(
+                            full_name="Changed Name",
+                            username="existing_employee",
+                            store=location,
+                            position="Кур'єр",
+                            dismissed="Так",
+                            telegram_id="7654321",
+                        ),
+                    ],
+                    dry_run=False,
+                    only_username="existing_employee",
+                    store_id_override=self.store.id,
+                )
+
+            self.db.refresh(user)
+            self.assertEqual(report.skipped, 1, location)
+            self.assertEqual(report.created, 0, location)
+            self.assertEqual(report.updated, 0, location)
+            self.assertEqual(user.full_name, "Original Name", location)
+            self.assertEqual(user.username, "existing_employee", location)
+            self.assertEqual(user.role, UserRole.SENIOR_SELLER, location)
+            self.assertEqual(user.status, UserStatus.ACTIVE, location)
+            self.assertEqual(user.store_id, self.store.id, location)
+
+    def test_excluded_location_normalization_handles_punctuation_and_unicode_spacing(self):
+        variants = [
+            "  aPpLeRoom Львів (ТРЦ Victoria—Gardens [Паркінг]) ",
+            "ЯБКО　ЛЬВІВ (Victoria Garden’s)",
+            "king-cross",
+            "тц   GREAT",
+            "Ябко Львів (ТЦ Great)",
+        ]
+        for location in variants:
+            self.assertTrue(is_excluded_location(location), location)
+
+    def test_unknown_location_with_override_does_not_create_or_update_user(self):
+        user = User(
+            telegram_id=8765432,
+            username="unknown_location_user",
+            full_name="Original Name",
+            role=UserRole.SELLER,
+            status=UserStatus.ACTIVE,
+            store_id=None,
+        )
+        self.db.add(user)
+        self.db.commit()
+
+        report = sync_staff_rows(
+            self.db,
+            [
+                HEADERS,
+                self.sheet_row(
+                    full_name="Changed Name",
+                    username="unknown_location_user",
+                    store="Unmapped department",
+                    position="Кур'єр",
+                    dismissed="Так",
+                    telegram_id="8765432",
+                ),
+            ],
+            dry_run=False,
+            only_username="unknown_location_user",
+            store_id_override=self.store.id,
+        )
+
+        self.db.refresh(user)
+        self.assertEqual(report.skipped, 1)
+        self.assertEqual(report.created, 0)
+        self.assertEqual(report.updated, 0)
+        self.assertEqual(user.full_name, "Original Name")
+        self.assertEqual(user.role, UserRole.SELLER)
+        self.assertEqual(user.status, UserStatus.ACTIVE)
+        self.assertIsNone(user.store_id)
+
+        report_without_override = sync_staff_rows(
+            self.db,
+            [
+                HEADERS,
+                self.sheet_row(
+                    full_name="Still Changed Name",
+                    username="unknown_location_user",
+                    store="Unmapped department",
+                    position="Кур'єр",
+                    dismissed="Так",
+                    telegram_id="8765432",
+                ),
+            ],
+            dry_run=False,
+            only_username="unknown_location_user",
+        )
+        self.db.refresh(user)
+        self.assertEqual(report_without_override.skipped, 1)
+        self.assertEqual(report_without_override.updated, 0)
+        self.assertEqual(user.full_name, "Original Name")
+        self.assertEqual(user.role, UserRole.SELLER)
+        self.assertEqual(user.status, UserStatus.ACTIVE)
+        self.assertIsNone(user.store_id)
+
+    def test_valid_location_rebinds_unassigned_user_without_deactivation(self):
+        user = User(
+            telegram_id=8765433,
+            username="unassigned_user",
+            full_name="Employee",
+            role=UserRole.SELLER,
+            status=UserStatus.ACTIVE,
+            store_id=None,
+        )
+        self.db.add(user)
+        self.db.commit()
+
+        report = sync_staff_rows(
+            self.db,
+            [
+                HEADERS,
+                self.sheet_row(
+                    username="unassigned_user",
+                    telegram_id="8765433",
+                    store="Test Store",
+                ),
+            ],
+            dry_run=False,
+        )
+
+        self.assertEqual(report.updated, 1)
+        self.assertEqual(user.status, UserStatus.ACTIVE)
+        self.assertEqual(user.store_id, self.store.id)
 
     def test_transport_department_is_courier_without_store_assignment(self):
         existing = User(

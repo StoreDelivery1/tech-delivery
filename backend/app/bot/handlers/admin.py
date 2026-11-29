@@ -888,7 +888,7 @@ async def admin_manager_select_store(callback: CallbackQuery, state: FSMContext)
     db = SessionLocal()
     try:
         store_id = int(callback.data.split(":", 1)[1])
-        store = StoreService.get_store(db, store_id)
+        store = StoreService.get_active_store(db, store_id)
         data = await state.get_data()
         full_name = data.get("full_name")
         manager_id = data.get("manager_id")
