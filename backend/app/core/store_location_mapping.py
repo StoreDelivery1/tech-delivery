@@ -1,7 +1,7 @@
 import unicodedata
 
 
-EXCLUDED_STORE_IDS = frozenset({31, 39, 40, 43, 44, 54, 58})
+EXCLUDED_STORE_IDS = frozenset({1, 9, 10, 13, 14, 24, 28})
 
 EXCLUDED_STORE_NAMES = frozenset(
     {

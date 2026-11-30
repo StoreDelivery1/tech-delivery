@@ -19,7 +19,8 @@ from app.services.store_service import StoreService
 
 class TestStoreServiceExclusions(unittest.TestCase):
     def test_excluded_store_id_set_matches_business_decision(self):
-        self.assertEqual(EXCLUDED_STORE_IDS, {31, 39, 40, 43, 44, 54, 58})
+        self.assertEqual(EXCLUDED_STORE_IDS, {1, 9, 10, 13, 14, 24, 28})
+        self.assertTrue(EXCLUDED_STORE_IDS.isdisjoint({31, 39, 40, 43, 44, 54, 58}))
 
     def setUp(self):
         self.engine = create_engine("sqlite:///:memory:")
@@ -30,16 +31,24 @@ class TestStoreServiceExclusions(unittest.TestCase):
             role=UserRole.ADMIN,
             status=UserStatus.ACTIVE,
         )
-        self.active_store = self._create_store("Active Store")
-        self.inactive_store = self._create_store("Inactive Store", is_active=False)
+        self.active_store = self._create_store("Active Store", store_id=100)
+        self.inactive_store = self._create_store(
+            "Inactive Store",
+            store_id=101,
+            is_active=False,
+        )
         self.excluded_id_store = self._create_store(
             "Legacy Store",
-            store_id=31,
+            store_id=1,
             is_active=True,
         )
         self.other_excluded_stores = [
             self._create_store(f"Legacy Store {store_id}", store_id=store_id)
-            for store_id in sorted(EXCLUDED_STORE_IDS - {31})
+            for store_id in sorted(EXCLUDED_STORE_IDS - {1})
+        ]
+        self.previous_excluded_id_stores = [
+            self._create_store(f"Previously Excluded Store {store_id}", store_id=store_id)
+            for store_id in (31, 39, 40, 43, 44, 54, 58)
         ]
         self.excluded_name_store = self._create_store("Ябко Львів (ТЦ Great)")
         self.similar_name_store = self._create_store("Great Northern Store")
@@ -72,10 +81,18 @@ class TestStoreServiceExclusions(unittest.TestCase):
         return store
 
     def test_working_catalogs_exclude_inactive_ids_and_location_names(self):
-        self.assertEqual(StoreService.get_stores(self.db), [self.active_store, self.similar_name_store])
+        expected_catalog = sorted(
+            [
+                self.active_store,
+                *self.previous_excluded_id_stores,
+                self.similar_name_store,
+            ],
+            key=lambda store: store.id,
+        )
+        self.assertEqual(StoreService.get_stores(self.db), expected_catalog)
         self.assertEqual(
             StoreService.get_stores_by_network(self.db, StoreNetwork.APPLE_ROOM),
-            [self.active_store, self.similar_name_store],
+            expected_catalog,
         )
         self.assertEqual(
             StoreService.search_stores(self.db, "Great", StoreNetwork.APPLE_ROOM),
@@ -91,9 +108,22 @@ class TestStoreServiceExclusions(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "not available"):
             StoreService.get_active_store(self.db, self.excluded_name_store.id)
 
+    def test_previous_excluded_ids_are_available_when_their_names_are_not_excluded(self):
+        for store in self.previous_excluded_id_stores:
+            with self.subTest(store_id=store.id):
+                self.assertIs(StoreService.get_active_store(self.db, store.id), store)
+
     def test_store_api_catalog_hides_excluded_store_and_item_endpoint_keeps_history(self):
         catalog = get_stores_endpoint(current_user=self.user, db=self.db)
-        self.assertEqual(catalog, [self.active_store, self.similar_name_store])
+        expected_catalog = sorted(
+            [
+                self.active_store,
+                *self.previous_excluded_id_stores,
+                self.similar_name_store,
+            ],
+            key=lambda store: store.id,
+        )
+        self.assertEqual(catalog, expected_catalog)
 
         historical_store = get_store_endpoint(
             store_id=self.excluded_id_store.id,

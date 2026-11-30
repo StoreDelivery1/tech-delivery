@@ -16,12 +16,16 @@ class TestOrderServiceStoreExclusions(unittest.TestCase):
         self.engine = create_engine("sqlite:///:memory:")
         Base.metadata.create_all(self.engine)
         self.db = Session(self.engine)
-        self.source = self._create_store("Source Store")
-        self.destination = self._create_store("Destination Store")
-        self.inactive_store = self._create_store("Inactive Store", is_active=False)
+        self.source = self._create_store("Source Store", store_id=100)
+        self.destination = self._create_store("Destination Store", store_id=101)
+        self.inactive_store = self._create_store(
+            "Inactive Store",
+            store_id=102,
+            is_active=False,
+        )
         self.excluded_id_store = self._create_store(
             "Legacy Store",
-            store_id=31,
+            store_id=1,
             is_active=True,
         )
         self.manager = User(
