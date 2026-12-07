@@ -24,6 +24,8 @@ class OrderStatusService:
         db: Session,
         order: Order,
         courier: User,
+        *,
+        commit: bool = True,
     ) -> Order:
 
         if order.status != OrderStatus.WAITING_FOR_COURIER:
@@ -35,9 +37,11 @@ class OrderStatusService:
         order.courier_id = courier.id
         order.accepted_at = datetime.now()
 
-        db.commit()
-        db.refresh(order)
-        return OrderStatusService._ensure_order_loaded(db, order)
+        if commit:
+            db.commit()
+            db.refresh(order)
+            return OrderStatusService._ensure_order_loaded(db, order)
+        return order
 
     @staticmethod
     def pickup(

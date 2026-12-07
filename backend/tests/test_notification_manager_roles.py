@@ -30,7 +30,7 @@ class TestNotificationManagerRoles(unittest.TestCase):
         self.db.flush()
         self.manager = User(
             full_name="Manager",
-            role=UserRole.SELLER,
+            role=UserRole.SENIOR_SELLER,
             status=UserStatus.ACTIVE,
             telegram_id=601,
             store_id=self.store.id,

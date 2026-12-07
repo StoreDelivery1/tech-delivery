@@ -35,7 +35,7 @@ class TestBotRoleFilters(unittest.TestCase):
         update = _FakeMessage(user_id=11)
         active_manager = User(
             full_name="Manager",
-            role=UserRole.SELLER,
+            role=UserRole.SENIOR_SELLER,
             status=UserStatus.ACTIVE,
             telegram_id=11,
             store_id=1,
@@ -50,7 +50,7 @@ class TestBotRoleFilters(unittest.TestCase):
         self.assertTrue(allowed)
         self.assertEqual(update.answers, [])
 
-    def test_active_seller_with_store_has_manager_access(self):
+    def test_active_seller_with_store_does_not_have_manager_access(self):
         update = _FakeMessage(user_id=19)
         seller = User(
             full_name="Seller",
@@ -62,7 +62,25 @@ class TestBotRoleFilters(unittest.TestCase):
 
         with patch("app.bot.filters.roles.SessionLocal", return_value=_FakeDb()):
             with patch("app.bot.filters.roles.ActivationService.get_by_telegram", return_value=seller):
-                with patch("app.bot.filters.roles.ActivationService.get_manager", return_value=seller):
+                with patch("app.bot.filters.roles.ActivationService.get_manager", return_value=None):
+                    allowed = asyncio.run(ManagerFilter().__call__(update))
+
+        self.assertFalse(allowed)
+        self.assertEqual(update.answers, [])
+
+    def test_deputy_senior_seller_has_manager_access(self):
+        update = _FakeMessage(user_id=24)
+        deputy = User(
+            full_name="Deputy Senior Seller",
+            role=UserRole.DEPUTY_SENIOR_SELLER,
+            status=UserStatus.ACTIVE,
+            telegram_id=24,
+            store_id=2,
+        )
+
+        with patch("app.bot.filters.roles.SessionLocal", return_value=_FakeDb()):
+            with patch("app.bot.filters.roles.ActivationService.get_by_telegram", return_value=deputy):
+                with patch("app.bot.filters.roles.ActivationService.get_manager", return_value=deputy):
                     with patch("app.bot.filters.roles.StoreService.get_active_store"):
                         allowed = asyncio.run(ManagerFilter().__call__(update))
 
@@ -73,7 +91,7 @@ class TestBotRoleFilters(unittest.TestCase):
         update = _FakeMessage(user_id=16)
         manager_without_store = User(
             full_name="Manager",
-            role=UserRole.SELLER,
+            role=UserRole.SENIOR_SELLER,
             status=UserStatus.ACTIVE,
             telegram_id=16,
         )
@@ -91,7 +109,7 @@ class TestBotRoleFilters(unittest.TestCase):
         callback = _FakeCallback(user_id=17)
         manager_without_store = User(
             full_name="Manager",
-            role=UserRole.SELLER,
+            role=UserRole.SENIOR_SELLER,
             status=UserStatus.ACTIVE,
             telegram_id=17,
         )
@@ -117,11 +135,11 @@ class TestBotRoleFilters(unittest.TestCase):
 
         with patch("app.bot.filters.roles.SessionLocal", return_value=_FakeDb()):
             with patch("app.bot.filters.roles.ActivationService.get_by_telegram", return_value=seller):
-                with patch("app.bot.filters.roles.ActivationService.get_manager", return_value=seller):
+                with patch("app.bot.filters.roles.ActivationService.get_manager", return_value=None):
                     allowed = asyncio.run(ManagerFilter().__call__(update))
 
         self.assertFalse(allowed)
-        self.assertIn("тимчасово не призначено", update.answers[0])
+        self.assertEqual(update.answers, [])
 
     def test_non_manager_role_does_not_pass_manager_filter(self):
         update = _FakeMessage(user_id=18)
@@ -143,7 +161,7 @@ class TestBotRoleFilters(unittest.TestCase):
         callback = _FakeCallback(user_id=12)
         inactive_manager = User(
             full_name="Inactive Manager",
-            role=UserRole.SELLER,
+            role=UserRole.SENIOR_SELLER,
             status=UserStatus.INACTIVE,
             telegram_id=12,
         )
@@ -240,7 +258,7 @@ class TestBotRoleFilters(unittest.TestCase):
         )
         active = User(
             full_name="Worker",
-            role=UserRole.SELLER,
+            role=UserRole.SENIOR_SELLER,
             status=UserStatus.ACTIVE,
             telegram_id=15,
             store_id=1,

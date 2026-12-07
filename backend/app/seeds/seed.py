@@ -269,7 +269,7 @@ def seed():
 
         # ---------- Manager ----------
 
-        if (
+        if first_store is not None and (
             db.query(User)
             .filter(User.role.in_(STORE_MANAGEMENT_ROLES))
             .first()
@@ -280,9 +280,9 @@ def seed():
                 telegram_id=222222222,
                 username="manager",
                 full_name="Main Manager",
-                role=UserRole.SELLER,
+                role=UserRole.SENIOR_SELLER,
                 status=UserStatus.ACTIVE,
-                store_id=first_store.id if first_store is not None else None,
+                store_id=first_store.id,
             )
 
             db.add(manager)

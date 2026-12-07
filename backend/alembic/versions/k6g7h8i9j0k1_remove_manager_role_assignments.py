@@ -37,13 +37,22 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute(
-        """
-        UPDATE users
-        SET role = 'SELLER'
-        WHERE role IN ('SENIOR_SELLER', 'DEPUTY_SENIOR_SELLER')
-        """
-    )
+    new_role_assignment = op.get_bind().execute(
+        sa.text(
+            """
+            SELECT role
+            FROM users
+            WHERE role IN ('SENIOR_SELLER', 'DEPUTY_SENIOR_SELLER')
+            LIMIT 1
+            """
+        )
+    ).first()
+    if new_role_assignment is not None:
+        raise RuntimeError(
+            "Cannot downgrade while SENIOR_SELLER or DEPUTY_SENIOR_SELLER "
+            "assignments exist; reassign them to SELLER first."
+        )
+
     op.execute(
         """
         UPDATE users

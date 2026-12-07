@@ -147,9 +147,16 @@ class TestStoreServiceExclusions(unittest.TestCase):
 
         self.assertIn("Legacy Store", format_order(order))
 
-    def test_delete_rejects_each_excluded_id_without_changing_store(self):
-        excluded_stores = [self.excluded_id_store, *self.other_excluded_stores]
-        for store in excluded_stores:
+    def test_delete_rejects_all_stores_without_changing_them(self):
+        stores = [
+            self.active_store,
+            self.inactive_store,
+            self.excluded_id_store,
+            *self.other_excluded_stores,
+            *self.previous_excluded_id_stores,
+            self.excluded_name_store,
+        ]
+        for store in stores:
             with self.subTest(store_id=store.id):
                 with self.assertRaisesRegex(ValueError, "cannot be physically deleted"):
                     StoreService.delete_store(self.db, store.id)
@@ -158,7 +165,6 @@ class TestStoreServiceExclusions(unittest.TestCase):
                 persisted = self.db.get(Store, store.id)
                 self.assertIsNotNone(persisted)
                 self.assertEqual(persisted.name, store.name)
-                self.assertTrue(persisted.is_active)
 
     def test_delete_endpoint_returns_conflict_for_each_excluded_id(self):
         excluded_stores = [self.excluded_id_store, *self.other_excluded_stores]
@@ -188,7 +194,7 @@ class TestStoreServiceExclusions(unittest.TestCase):
         self.db.add(order)
         self.db.commit()
 
-        with self.assertRaisesRegex(ValueError, "dependent records"):
+        with self.assertRaisesRegex(ValueError, "cannot be physically deleted"):
             StoreService.delete_store(self.db, self.active_store.id)
 
         self.db.expire_all()
@@ -214,20 +220,16 @@ class TestStoreServiceExclusions(unittest.TestCase):
         self.db.add(linked_user)
         self.db.commit()
 
-        with self.assertRaisesRegex(ValueError, "dependent records"):
+        with self.assertRaisesRegex(ValueError, "cannot be physically deleted"):
             StoreService.delete_store(self.db, linked_store.id)
 
         self.db.expire_all()
         self.assertIsNotNone(self.db.get(Store, linked_store.id))
         self.assertIsNotNone(self.db.get(User, linked_user.id))
 
-    def test_delete_unreferenced_non_target_store_remains_supported(self):
-        disposable = self._create_store("Disposable Store")
-        store_id = disposable.id
-
-        StoreService.delete_store(self.db, store_id)
-
-        self.assertIsNone(self.db.get(Store, store_id))
+    def test_delete_unknown_store_still_returns_not_found(self):
+        with self.assertRaisesRegex(ValueError, "Store not found"):
+            StoreService.delete_store(self.db, 999999)
 
     def test_store_mutations_reject_excluded_names(self):
         with self.assertRaisesRegex(ValueError, "excluded"):

@@ -32,8 +32,8 @@ class TestSeedStoreSafety(unittest.TestCase):
         )
 
     def test_seed_store_population_is_additive_and_never_recreates_excluded_locations(self):
-        existing_store = self._store("Existing Store")
-        archived_store = self._store("Victoria Gardens", store_id=31)
+        existing_store = self._store("Existing Store", store_id=100)
+        archived_store = self._store("Victoria Gardens", store_id=1)
         self.db.add_all([existing_store, archived_store])
         self.db.commit()
 
@@ -50,7 +50,7 @@ class TestSeedStoreSafety(unittest.TestCase):
 
         stores = self.db.query(Store).order_by(Store.id).all()
         self.assertEqual(len(stores), 3)
-        self.assertIsNotNone(self.db.get(Store, 31))
+        self.assertIsNotNone(self.db.get(Store, 1))
         self.assertEqual(
             {store.name for store in stores},
             {"Existing Store", "Victoria Gardens", "New Active Store"},

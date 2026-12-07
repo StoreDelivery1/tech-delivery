@@ -38,6 +38,7 @@ class TestStaffSyncService(unittest.TestCase):
         Base.metadata.create_all(self.engine)
         self.db = Session(self.engine)
         self.store = Store(
+            id=100,
             name="Test Store",
             address="Address",
             city="Lviv",

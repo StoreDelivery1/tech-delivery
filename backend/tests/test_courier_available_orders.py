@@ -25,7 +25,7 @@ class TestCourierAvailableOrders(unittest.TestCase):
             telegram_id=1001,
             username="manager",
             full_name="Store Manager",
-            role=UserRole.SELLER,
+            role=UserRole.SENIOR_SELLER,
             status=UserStatus.ACTIVE,
             store_id=self.requester_store.id,
         )
@@ -38,6 +38,7 @@ class TestCourierAvailableOrders(unittest.TestCase):
 
     def _create_store(self, name: str) -> Store:
         store = Store(
+            id=100 if name == "Requester Store" else 101,
             name=name,
             address=f"{name} address",
             city="Lviv",
@@ -180,6 +181,113 @@ class TestCourierAvailableOrders(unittest.TestCase):
             first_courier.availability,
             CourierAvailability.AVAILABLE,
         )
+
+    def test_declining_keeps_courier_busy_when_another_active_order_remains(self):
+        courier = self._create_courier("Busy Courier", CourierAvailability.AVAILABLE)
+        declinable_order = Order(
+            number="DECLINE-WITH-OTHER-ACTIVE",
+            from_store_id=self.source_store.id,
+            to_store_id=self.requester_store.id,
+            created_by=self.manager.id,
+            courier_id=courier.id,
+            description="Order to decline",
+            priority=OrderPriority.NORMAL,
+            status=OrderStatus.PICKED_UP,
+        )
+        remaining_order = Order(
+            number="REMAINING-ACTIVE",
+            from_store_id=self.source_store.id,
+            to_store_id=self.requester_store.id,
+            created_by=self.manager.id,
+            courier_id=courier.id,
+            description="Order that remains assigned",
+            priority=OrderPriority.NORMAL,
+            status=OrderStatus.DELIVERING,
+        )
+        self.db.add_all([declinable_order, remaining_order])
+        self.db.commit()
+
+        CourierService.decline_order(self.db, declinable_order.id, courier.id)
+
+        self.db.refresh(courier)
+        self.db.refresh(remaining_order)
+        self.assertEqual(courier.availability, CourierAvailability.BUSY)
+        self.assertEqual(remaining_order.status, OrderStatus.DELIVERING)
+        self.assertEqual(remaining_order.courier_id, courier.id)
+
+    def test_api_assignment_uses_same_acceptance_and_availability_transition(self):
+        courier = self._create_courier("API Courier", CourierAvailability.AVAILABLE)
+        order = Order(
+            number="API-ASSIGNMENT",
+            from_store_id=self.source_store.id,
+            to_store_id=self.requester_store.id,
+            created_by=self.manager.id,
+            description="Order assigned through API",
+            priority=OrderPriority.NORMAL,
+            status=OrderStatus.WAITING_FOR_COURIER,
+        )
+        self.db.add(order)
+        self.db.commit()
+
+        accepted = OrderService.assign_courier(self.db, order.id, courier.id)
+
+        self.db.refresh(courier)
+        self.assertEqual(accepted.status, OrderStatus.ACCEPTED)
+        self.assertEqual(accepted.courier_id, courier.id)
+        self.assertEqual(courier.availability, CourierAvailability.BUSY)
+
+    def test_decline_rejects_other_couriers_repeated_clicks_and_other_statuses(self):
+        courier = self._create_courier("Assigned Courier", CourierAvailability.BUSY)
+        other_courier = self._create_courier(
+            "Different Courier",
+            CourierAvailability.AVAILABLE,
+        )
+        order = Order(
+            number="DECLINE-OWNERSHIP",
+            from_store_id=self.source_store.id,
+            to_store_id=self.requester_store.id,
+            created_by=self.manager.id,
+            courier_id=courier.id,
+            description="Owned order",
+            priority=OrderPriority.NORMAL,
+            status=OrderStatus.ACCEPTED,
+        )
+        self.db.add(order)
+        self.db.commit()
+
+        with self.assertRaisesRegex(ValueError, "belongs to another courier"):
+            CourierService.decline_order(self.db, order.id, other_courier.id)
+        self.assertEqual(order.status, OrderStatus.ACCEPTED)
+        self.assertEqual(order.courier_id, courier.id)
+
+        CourierService.decline_order(self.db, order.id, courier.id)
+        with self.assertRaises(ValueError):
+            CourierService.decline_order(self.db, order.id, courier.id)
+
+        for index, status in enumerate(
+            status
+            for status in OrderStatus
+            if status not in (OrderStatus.ACCEPTED, OrderStatus.PICKED_UP)
+        ):
+            other_order = Order(
+                number=f"NON-DECLINEABLE-{index}",
+                from_store_id=self.source_store.id,
+                to_store_id=self.requester_store.id,
+                created_by=self.manager.id,
+                courier_id=courier.id,
+                description=f"Order in {status.value}",
+                priority=OrderPriority.NORMAL,
+                status=status,
+            )
+            self.db.add(other_order)
+            self.db.commit()
+            with self.subTest(status=status):
+                with self.assertRaisesRegex(ValueError, "current status"):
+                    CourierService.decline_order(
+                        self.db,
+                        other_order.id,
+                        courier.id,
+                    )
 
     def _create_courier(
         self,

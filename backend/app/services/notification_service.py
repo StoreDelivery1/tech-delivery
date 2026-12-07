@@ -327,7 +327,7 @@ class NotificationService:
         order,
         status_label: str,
     ) -> None:
-        """Notify all managers at destination store about delivery status change.
+        """Notify active staff at destination store about delivery status change.
         
         This is for incoming deliveries - notifies all managers at the destination store,
         not just the creator of the order.
@@ -335,14 +335,14 @@ class NotificationService:
         if order.to_store is None:
             return
 
-        from app.models.user import STORE_MANAGEMENT_ROLES, User, UserStatus
+        from app.models.user import STORE_STAFF_ROLES, User, UserStatus
 
-        # Get all managers assigned to destination store
+        # Notify active staff assigned to the destination store.
         managers = (
             db.query(User)
             .filter(
                 User.store_id == order.to_store_id,
-                User.role.in_(STORE_MANAGEMENT_ROLES),
+                User.role.in_(STORE_STAFF_ROLES),
                 User.status == UserStatus.ACTIVE,
                 User.telegram_id.isnot(None),
             )
@@ -405,17 +405,17 @@ class NotificationService:
 
     @staticmethod
     async def notify_incoming_delivery_arrived(db, bot: Bot, order) -> None:
-        """Notify managers at destination store - delivery arrived."""
+        """Notify active staff at destination store - delivery arrived."""
         if order.to_store is None:
             return
 
-        from app.models.user import STORE_MANAGEMENT_ROLES, User, UserStatus
+        from app.models.user import STORE_STAFF_ROLES, User, UserStatus
 
         managers = (
             db.query(User)
             .filter(
                 User.store_id == order.to_store_id,
-                User.role.in_(STORE_MANAGEMENT_ROLES),
+                User.role.in_(STORE_STAFF_ROLES),
                 User.status == UserStatus.ACTIVE,
                 User.telegram_id.isnot(None),
             )
@@ -491,17 +491,17 @@ class NotificationService:
         bot: Bot,
         order,
     ) -> None:
-        """Notify all managers at destination store to confirm delivery."""
+        """Notify active staff at destination store to confirm delivery."""
         if order.to_store is None or order.courier is None:
             return
 
-        from app.models.user import STORE_MANAGEMENT_ROLES, User, UserStatus
+        from app.models.user import STORE_STAFF_ROLES, User, UserStatus
 
         managers = (
             db.query(User)
             .filter(
                 User.store_id == order.to_store_id,
-                User.role.in_(STORE_MANAGEMENT_ROLES),
+                User.role.in_(STORE_STAFF_ROLES),
                 User.status == UserStatus.ACTIVE,
                 User.telegram_id.isnot(None),
             )

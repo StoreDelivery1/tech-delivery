@@ -31,7 +31,7 @@ class TestOrderServiceStoreExclusions(unittest.TestCase):
         self.manager = User(
             telegram_id=9001,
             full_name="Manager",
-            role=UserRole.SELLER,
+            role=UserRole.SENIOR_SELLER,
             status=UserStatus.ACTIVE,
             store_id=self.destination.id,
         )

@@ -1,15 +1,11 @@
 from sqlalchemy import or_
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.store_location_mapping import (
     EXCLUDED_STORE_IDS,
     is_excluded_location,
 )
-from app.database.base import Base
-from app.models.order import Order
 from app.models.store import Store, StoreNetwork
-from app.models.user import User
 from app.schemas.store import StoreCreate
 
 
@@ -154,38 +150,5 @@ class StoreService:
         db: Session,
         store_id: int,
     ) -> None:
-
-        store = StoreService.get_store(
-            db,
-            store_id,
-        )
-
-        if store_id in EXCLUDED_STORE_IDS or is_excluded_location(store.name):
-            raise ValueError("This store location cannot be physically deleted")
-
-        reference_tables = {
-            table.name: table
-            for table in (
-                *Base.metadata.tables.values(),
-                Order.__table__,
-                User.__table__,
-            )
-        }
-        for table in reference_tables.values():
-            if table.name == Store.__tablename__:
-                continue
-            for column in table.columns:
-                if any(
-                    foreign_key.target_fullname == f"{Store.__tablename__}.id"
-                    for foreign_key in column.foreign_keys
-                ):
-                    has_reference = db.execute(
-                        select(column).where(column == store_id).limit(1)
-                    ).first()
-                    if has_reference is not None:
-                        raise ValueError(
-                            "Store cannot be deleted while dependent records exist"
-                        )
-
-        db.delete(store)
-        db.commit()
+        StoreService.get_store(db, store_id)
+        raise ValueError("Stores cannot be physically deleted; deactivate them instead")

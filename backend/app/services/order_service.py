@@ -5,6 +5,7 @@ from app.models.user import User
 from app.schemas.order import OrderCreate
 from app.services.order_number_service import OrderNumberService
 from app.services.order_status_service import OrderStatusService
+from app.services.courier_service import CourierService
 from app.services.store_service import StoreService
 
 
@@ -114,27 +115,7 @@ class OrderService:
         order_id: int,
         courier_id: int,
     ) -> Order:
-
-        order = OrderService.get_order(
-            db,
-            order_id,
-        )
-
-        courier = db.get(
-            User,
-            courier_id,
-        )
-
-        if courier is None:
-            raise ValueError(
-                "Courier not found."
-            )
-
-        return OrderStatusService.accept(
-            db=db,
-            order=order,
-            courier=courier,
-        )
+        return CourierService.accept_order(db, order_id, courier_id)
 
     @staticmethod
     def update_status(

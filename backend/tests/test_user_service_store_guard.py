@@ -163,7 +163,7 @@ class TestUserServiceStoreGuard(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "store_id"):
             UserService.create(
                 self.db,
-                self._user_create(UserRole.SELLER, None),
+                self._user_create(UserRole.SENIOR_SELLER, None),
             )
 
     def test_admin_role_cannot_submit_excluded_store_id(self):

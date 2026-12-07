@@ -4,7 +4,6 @@ from sqlalchemy.orm import Session
 
 from app.models.order import Order, OrderStatus
 from app.models.user import User, UserRole, CourierAvailability
-from app.services.order_service import OrderService
 from app.services.order_status_service import OrderStatusService
 
 
@@ -79,22 +78,22 @@ class CourierService:
             courier_id,
         )
 
-        order = OrderService.get_order(
-            db,
-            order_id,
-        )
+        order = CourierService._get_order_for_update(db, order_id)
+        courier = CourierService._get_courier_for_update(db, courier_id)
 
         order = OrderStatusService.accept(
             db=db,
             order=order,
             courier=courier,
+            commit=False,
         )
 
-        # Auto-transition: AVAILABLE → BUSY
         if courier.availability == CourierAvailability.AVAILABLE:
-            CourierService.set_busy(db, courier_id)
+            courier.availability = CourierAvailability.BUSY
 
-        return order
+        db.commit()
+        db.refresh(order)
+        return OrderStatusService._ensure_order_loaded(db, order)
 
     @staticmethod
     def start_shift(db: Session, courier_id: int) -> User:
@@ -144,9 +143,7 @@ class CourierService:
     @staticmethod
     def set_busy(db: Session, courier_id: int) -> User:
         """Set courier to BUSY (internal use only)."""
-        courier = db.get(User, courier_id)
-        if courier is None:
-            raise ValueError("Courier not found")
+        courier = CourierService._get_courier_for_update(db, courier_id)
         courier.availability = CourierAvailability.BUSY
         db.commit()
         db.refresh(courier)
@@ -155,9 +152,7 @@ class CourierService:
     @staticmethod
     def set_available(db: Session, courier_id: int) -> User:
         """Set courier to AVAILABLE. Called after order delivery if shift is ongoing."""
-        courier = db.get(User, courier_id)
-        if courier is None:
-            raise ValueError("Courier not found")
+        courier = CourierService._get_courier_for_update(db, courier_id)
 
         # Only set AVAILABLE if courier is currently BUSY and has no other active orders
         if courier.availability == CourierAvailability.BUSY:
@@ -193,10 +188,7 @@ class CourierService:
             courier_id,
         )
 
-        order = OrderService.get_order(
-            db,
-            order_id,
-        )
+        order = CourierService._get_order_for_update(db, order_id)
 
         if order.courier_id != courier_id:
             raise ValueError(
@@ -247,27 +239,26 @@ class CourierService:
         order.accepted_at = None
         order.picked_up_at = None
 
-        courier = db.get(User, courier_id)
-        if courier is None:
-            raise ValueError("Courier not found")
+        courier = CourierService._get_courier_for_update(db, courier_id)
 
-        if courier.availability == CourierAvailability.BUSY:
-            active_orders = (
-                db.query(Order)
-                .filter(
-                    Order.courier_id == courier_id,
-                    Order.status.in_(
-                        [
-                            OrderStatus.ACCEPTED,
-                            OrderStatus.PICKED_UP,
-                            OrderStatus.DELIVERING,
-                        ]
-                    ),
-                )
-                .count()
+        active_orders = (
+            db.query(Order)
+            .filter(
+                Order.courier_id == courier_id,
+                Order.status.in_(
+                    [
+                        OrderStatus.ACCEPTED,
+                        OrderStatus.PICKED_UP,
+                        OrderStatus.DELIVERING,
+                    ]
+                ),
             )
-            if active_orders == 0:
-                courier.availability = CourierAvailability.AVAILABLE
+            .count()
+        )
+        if active_orders > 0 and courier.availability == CourierAvailability.AVAILABLE:
+            courier.availability = CourierAvailability.BUSY
+        elif active_orders == 0 and courier.availability == CourierAvailability.BUSY:
+            courier.availability = CourierAvailability.AVAILABLE
 
         db.commit()
         db.refresh(order)
@@ -280,7 +271,7 @@ class CourierService:
         courier_id: int,
     ) -> Order:
         CourierService.get_profile(db, courier_id)
-        order = OrderService.get_order(db, order_id)
+        order = CourierService._get_order_for_update(db, order_id)
 
         if order.courier_id != courier_id:
             raise ValueError("This order belongs to another courier.")
@@ -289,6 +280,34 @@ class CourierService:
             raise ValueError("Order cannot be declined in its current status.")
 
         return order
+
+    @staticmethod
+    def _get_order_for_update(db: Session, order_id: int) -> Order:
+        order = (
+            db.query(Order)
+            .filter(Order.id == order_id)
+            .with_for_update()
+            .populate_existing()
+            .first()
+        )
+        if order is None:
+            raise ValueError("Order not found.")
+        return order
+
+    @staticmethod
+    def _get_courier_for_update(db: Session, courier_id: int) -> User:
+        courier = (
+            db.query(User)
+            .filter(User.id == courier_id)
+            .with_for_update()
+            .populate_existing()
+            .first()
+        )
+        if courier is None:
+            raise ValueError("Courier not found")
+        if courier.role != UserRole.COURIER:
+            raise ValueError("User is not a courier")
+        return courier
 
     @staticmethod
     def get_statistics(

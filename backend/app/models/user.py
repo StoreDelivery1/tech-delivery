@@ -16,10 +16,10 @@ class UserRole(str, enum.Enum):
 
 
 STORE_MANAGEMENT_ROLES = (
-    UserRole.SELLER,
     UserRole.SENIOR_SELLER,
     UserRole.DEPUTY_SENIOR_SELLER,
 )
+STORE_STAFF_ROLES = (UserRole.SELLER, *STORE_MANAGEMENT_ROLES)
 
 
 class UserStatus(str, enum.Enum):
