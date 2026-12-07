@@ -3,6 +3,10 @@ from aiogram.types import (
     ReplyKeyboardMarkup,
 )
 
+from app.core.config import settings
+
+ADMIN_PANEL_BUTTON = "🖥 Панель керування"
+
 
 def admin_main_menu() -> ReplyKeyboardMarkup:
 
@@ -24,6 +28,7 @@ def admin_main_menu() -> ReplyKeyboardMarkup:
                     text="👤 Профіль",
                 ),
             ],
+            *([[KeyboardButton(text=ADMIN_PANEL_BUTTON)]] if settings.WEBAPP_URL else []),
         ],
         resize_keyboard=True,
         input_field_placeholder="Оберіть дію...",

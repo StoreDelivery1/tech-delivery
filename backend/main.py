@@ -1,6 +1,10 @@
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.core.config import settings
 
 from app.routers.admin import router as admin_router
+from app.routers.admin_panel import router as admin_panel_router
 from app.routers.auth import router as auth_router
 from app.routers.couriers import router as couriers_router
 from app.routers.managers import router as managers_router
@@ -13,9 +17,19 @@ app = FastAPI(
     version="1.0.0",
 )
 
+if settings.WEBAPP_ALLOWED_ORIGINS:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.WEBAPP_ALLOWED_ORIGINS,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "PATCH", "DELETE"],
+        allow_headers=["Authorization", "Content-Type"],
+    )
+
 app.include_router(auth_router)
 
 app.include_router(admin_router)
+app.include_router(admin_panel_router)
 
 app.include_router(users_router)
 app.include_router(stores_router)

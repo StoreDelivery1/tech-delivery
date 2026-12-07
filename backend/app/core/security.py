@@ -31,7 +31,7 @@ def _validate_jwt_settings() -> None:
         )
 
 oauth2_scheme = OAuth2PasswordBearer(
-    tokenUrl="/auth/login",
+    tokenUrl="/auth/telegram",
 )
 
 

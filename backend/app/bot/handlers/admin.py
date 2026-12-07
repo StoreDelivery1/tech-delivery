@@ -8,14 +8,17 @@ from aiogram.types import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     Message,
+    WebAppInfo,
 )
 
 from app.bot.keyboards.main_menu import (
+    ADMIN_PANEL_BUTTON,
     admin_users_menu,
     admin_main_menu,
 )
 from app.bot.filters.roles import AdminFilter
 from app.bot.states.admin import AdminCourierState, AdminManagerState, AdminOrderSearchState
+from app.core.config import settings
 from app.database.session import SessionLocal
 from app.models.store import StoreNetwork, Store
 from app.models.user import (
@@ -385,6 +388,24 @@ def build_statistics_menu_keyboard() -> InlineKeyboardMarkup:
         ],
     ]
     return InlineKeyboardMarkup(inline_keyboard=buttons)
+
+
+@router.message(F.text == ADMIN_PANEL_BUTTON, AdminFilter())
+async def admin_open_panel(message: Message):
+    if not settings.WEBAPP_URL:
+        await message.answer("Панель керування ще не налаштована.")
+        return
+    await message.answer(
+        "🖥 Панель керування: працівники, кур'єри та магазини.",
+        reply_markup=InlineKeyboardMarkup(
+            inline_keyboard=[[
+                InlineKeyboardButton(
+                    text="Відкрити панель",
+                    web_app=WebAppInfo(url=settings.WEBAPP_URL),
+                )
+            ]]
+        ),
+    )
 
 
 @router.message(F.text == "👥 Користувачі", AdminFilter())

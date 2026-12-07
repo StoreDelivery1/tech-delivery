@@ -1,0 +1,15 @@
+# Cloudflare Tunnel: gives the API a public HTTPS address without opening ports
+# or changing server settings. Start together with the bot:
+#   sudo docker compose -f docker-compose.deploy.yml -f docker-compose.tunnel.yml up -d
+# Requires CLOUDFLARE_TUNNEL_TOKEN in .env (created in the Cloudflare dashboard,
+# public hostname -> http://tech-delivery-api-new:8000).
+services:
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    container_name: tech-delivery-tunnel
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?Set CLOUDFLARE_TUNNEL_TOKEN in .env}
+    networks:
+      - tech-delivery_default

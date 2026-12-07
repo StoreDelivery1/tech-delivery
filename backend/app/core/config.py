@@ -53,4 +53,15 @@ class Settings:
     STAFF_SYNC_MINUTE: int = int(os.getenv("STAFF_SYNC_MINUTE", "15"))
     STAFF_SYNC_TIMEZONE: str = os.getenv("STAFF_SYNC_TIMEZONE", "Europe/Kyiv")
 
+    # Telegram Mini App (admin panel). Empty WEBAPP_URL keeps the panel hidden.
+    WEBAPP_URL: str = os.getenv("WEBAPP_URL", "").strip()
+    WEBAPP_ALLOWED_ORIGINS: list[str] = [
+        origin.strip().rstrip("/")
+        for origin in os.getenv("WEBAPP_ALLOWED_ORIGINS", "").split(",")
+        if origin.strip()
+    ]
+    WEBAPP_INIT_DATA_MAX_AGE_SECONDS: int = int(
+        os.getenv("WEBAPP_INIT_DATA_MAX_AGE_SECONDS", "86400")
+    )
+
 settings = Settings()
