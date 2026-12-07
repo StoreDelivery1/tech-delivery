@@ -12,9 +12,11 @@ from app.bot.keyboards.order_inline import (
     confirm_decline_order_keyboard,
     delivered_keyboard,
     delivering_keyboard,
+    leave_warehouse_keyboard,
     picked_up_keyboard,
 )
 from app.bot.utils.order_formatter import format_order
+from app.bot.utils.store_formatter import format_store_name
 from app.database.session import SessionLocal
 from app.models.order import Order, OrderStatus
 from app.models.user import User
@@ -396,6 +398,138 @@ async def delivered_order_callback(callback: CallbackQuery):
         await callback.message.edit_text("📍 Передано магазину.", reply_markup=None)
         await callback.answer()
 
+    except (ValueError, TypeError) as e:
+        await callback.answer(f"❌ {str(e)}", show_alert=True)
+    finally:
+        db.close()
+
+
+def _keyboard_for_active_order(order):
+    if order.status == OrderStatus.ACCEPTED:
+        return picked_up_keyboard(order.id)
+    if order.status == OrderStatus.PICKED_UP:
+        return delivering_keyboard(order.id)
+    if order.status == OrderStatus.DELIVERING:
+        return delivered_keyboard(order.id)
+    return None
+
+
+@router.callback_query(
+    lambda callback: callback.data and callback.data.startswith("leave:"),
+    CourierFilter(),
+)
+async def leave_order_prompt_callback(callback: CallbackQuery):
+    db = SessionLocal()
+
+    try:
+        order_id = int(callback.data.split(":", 1)[1])
+        courier = ActivationService.get_courier(db, callback.from_user.id)
+        order = CourierService.get_leaveable_order(db, order_id, courier.id)
+        warehouses = CourierService.available_warehouses_for(db, order)
+        db.rollback()
+        if not warehouses:
+            await callback.answer("❌ Немає доступних складів для цього замовлення.", show_alert=True)
+            return
+        await callback.message.edit_text(
+            f"{format_order(order)}\n\n🏬 На якому складі залишаєте товар?\n"
+            "Замовлення буде завершено, а зі складу створиться нове замовлення "
+            "до магазину призначення.",
+            reply_markup=leave_warehouse_keyboard(order.id, warehouses),
+        )
+        await callback.answer()
+    except (ValueError, TypeError) as e:
+        await callback.answer(f"❌ {str(e)}", show_alert=True)
+    finally:
+        db.close()
+
+
+@router.callback_query(
+    lambda callback: callback.data and callback.data.startswith("leave_wh:"),
+    CourierFilter(),
+)
+async def leave_order_confirm_callback(callback: CallbackQuery):
+    db = SessionLocal()
+
+    try:
+        _, order_id_raw, warehouse_key = callback.data.split(":", 2)
+        order_id = int(order_id_raw)
+        courier = ActivationService.get_courier(db, callback.from_user.id)
+        old_order, new_order = CourierService.leave_at_warehouse(
+            db=db,
+            order_id=order_id,
+            courier_id=courier.id,
+            warehouse_key=warehouse_key,
+        )
+
+        logger.info(
+            "Order left at warehouse | order_id=%s order_number=%s courier_id=%s "
+            "warehouse_store_id=%s new_order_id=%s new_order_number=%s",
+            old_order.id,
+            old_order.number,
+            courier.id,
+            new_order.from_store_id,
+            new_order.id,
+            new_order.number,
+        )
+
+        warehouse_name = format_store_name(new_order.from_store) if new_order.from_store else "—"
+        destination_name = format_store_name(new_order.to_store) if new_order.to_store else "—"
+        await callback.message.edit_text(
+            f"✅ Товар залишено на складі {warehouse_name}.\n\n"
+            f"Замовлення №{old_order.number} завершено.\n"
+            f"Створено нове замовлення №{new_order.number}: "
+            f"{warehouse_name} → {destination_name}.",
+            reply_markup=None,
+        )
+        await callback.answer()
+
+        creator = old_order.creator
+        if creator is not None and creator.telegram_id:
+            try:
+                await bot.send_message(
+                    chat_id=creator.telegram_id,
+                    text=(
+                        f"🏬 Товар за замовленням №{old_order.number} кур'єр залишив "
+                        f"на складі {warehouse_name}.\n\n"
+                        f"Створено нове замовлення №{new_order.number}: "
+                        f"{warehouse_name} → {destination_name}."
+                    ),
+                )
+            except Exception as exc:
+                logger.error(
+                    "Failed to notify creator about warehouse drop | order_id=%s | %s",
+                    old_order.id,
+                    exc,
+                )
+
+        await DistributionService.distribute_order(
+            bot,
+            db,
+            new_order,
+            creator.telegram_id if creator is not None else 0,
+        )
+
+    except (ValueError, TypeError) as e:
+        await callback.answer(f"❌ {str(e)}", show_alert=True)
+    finally:
+        db.close()
+
+
+@router.callback_query(
+    lambda callback: callback.data and callback.data.startswith("leave_cancel:"),
+    CourierFilter(),
+)
+async def leave_order_cancel_callback(callback: CallbackQuery):
+    db = SessionLocal()
+
+    try:
+        order_id = int(callback.data.split(":", 1)[1])
+        courier = ActivationService.get_courier(db, callback.from_user.id)
+        order = CourierService.get_leaveable_order(db, order_id, courier.id)
+        keyboard = _keyboard_for_active_order(order)
+        db.rollback()
+        await callback.message.edit_text(format_order(order), reply_markup=keyboard)
+        await callback.answer("Скасовано.")
     except (ValueError, TypeError) as e:
         await callback.answer(f"❌ {str(e)}", show_alert=True)
     finally:

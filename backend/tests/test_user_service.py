@@ -17,16 +17,11 @@ class TestUserServiceValidation(unittest.TestCase):
                 ),
             )
 
-    def test_create_seller_does_not_require_store_id_and_preserves_role(self):
-        unassigned = UserService._normalize_user_data(
-            UserCreate(
-                full_name="Seller",
-                role=UserRole.SELLER,
-                store_id=None,
+    def test_create_seller_requires_store_id_and_preserves_role(self):
+        with self.assertRaises(ValueError):
+            UserService._normalize_user_data(
+                UserCreate(full_name="Seller", role=UserRole.SELLER, store_id=None)
             )
-        )
-        self.assertEqual(unassigned["role"], UserRole.SELLER)
-        self.assertIsNone(unassigned["store_id"])
         normalized = UserService._normalize_user_data(
             UserCreate(
                 full_name="Seller",
@@ -68,15 +63,14 @@ class TestUserServiceValidation(unittest.TestCase):
                 data=UserUpdate(full_name="Updated").model_dump(exclude_unset=True),
             )
 
-    def test_update_seller_does_not_require_store_id(self):
+    def test_update_seller_requires_store_id(self):
         seller = User(role=UserRole.SELLER, full_name="Seller")
 
-        UserService._normalize_user_instance(
-            user=seller,
-            data=UserUpdate(full_name="Updated").model_dump(exclude_unset=True),
-        )
-        self.assertEqual(seller.full_name, "Updated")
-        self.assertIsNone(seller.store_id)
+        with self.assertRaises(ValueError):
+            UserService._normalize_user_instance(
+                user=seller,
+                data=UserUpdate(full_name="Updated").model_dump(exclude_unset=True),
+            )
 
     def test_update_admin_store_id_is_forced_to_none(self):
         user = User(role=UserRole.ADMIN, full_name="Admin", store_id=9)

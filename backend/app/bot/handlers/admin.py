@@ -21,6 +21,7 @@ from app.models.store import StoreNetwork, Store
 from app.models.user import (
     CourierAvailability,
     STORE_MANAGEMENT_ROLES,
+    STORE_ROLE_LABELS,
     User,
     UserRole,
     UserStatus,
@@ -101,7 +102,8 @@ def build_managers_list_keyboard(managers: list, page: int = 0, page_size: int =
     for manager in page_managers:
         store_display = format_store_name(manager.store) if manager.store else "Не призначен"
         
-        button_text = f"👤 {manager.full_name}\n🏪 {store_display}".strip()
+        role_label = STORE_ROLE_LABELS.get(manager.role, "Працівник")
+        button_text = f"👤 {manager.full_name} · {role_label}\n🏪 {store_display}".strip()
         buttons.append([
             InlineKeyboardButton(
                 text=button_text,
@@ -728,7 +730,7 @@ async def admin_profile_to_main_menu(callback: CallbackQuery, state: FSMContext)
     await callback.answer()
 
 
-@router.message(F.text == "👨‍💼 Менеджери", AdminFilter())
+@router.message(F.text.in_({"🏪 Працівники магазинів", "👨‍💼 Менеджери"}), AdminFilter())
 async def admin_managers_list_handler(message: Message):
     db = SessionLocal()
     try:
@@ -736,14 +738,14 @@ async def admin_managers_list_handler(message: Message):
         
         if not all_managers:
             await message.answer(
-                "👨‍💼 Менеджери\n\nМенеджерів не знайдено.",
+                "🏪 Працівники магазинів\n\nПрацівників не знайдено.",
                 reply_markup=InlineKeyboardMarkup(inline_keyboard=[
                     [InlineKeyboardButton(text="⬅️ Назад", callback_data="admin_managers_back")],
                 ])
             )
         else:
             await message.answer(
-                "👨‍💼 Менеджери",
+                "🏪 Працівники магазинів",
                 reply_markup=build_managers_list_keyboard(all_managers, page=0),
             )
     finally:
@@ -765,10 +767,10 @@ async def start_admin_courier_creation(message: Message, state: FSMContext):
     await message.answer("✍️ Введіть ПІБ кур'єра:")
 
 
-@router.message(F.text == "➕ Створити менеджера", AdminFilter())
+@router.message(F.text.in_({"➕ Створити працівника магазину", "➕ Створити менеджера"}), AdminFilter())
 async def start_admin_manager_creation(message: Message, state: FSMContext):
     await state.set_state(AdminManagerState.waiting_for_full_name)
-    await message.answer("✍️ Введіть ПІБ менеджера:")
+    await message.answer("✍️ Введіть ПІБ працівника магазину:")
 
 
 @router.message(F.text == "⬅️ Назад", AdminFilter())
@@ -894,27 +896,13 @@ async def admin_manager_select_store(callback: CallbackQuery, state: FSMContext)
         manager_id = data.get("manager_id")
 
         if full_name:
-            # Create flow
-            manager = UserService.create(
-                db=db,
-                user=UserCreate(
-                    full_name=full_name,
-                    role=UserRole.SELLER,
-                    store_id=store.id,
-                ),
+            # Create flow: ask for the store role before creating the user
+            await state.update_data(store_id=store.id)
+            await state.set_state(AdminManagerState.waiting_for_role)
+            await callback.message.edit_text(
+                f"🏬 Магазин:\n{format_store_name(store)}\n\n💼 Оберіть посаду:",
+                reply_markup=build_store_role_keyboard(),
             )
-
-            await state.clear()
-            await callback.message.answer(
-                "✅ Менеджера успішно створено.\n\n"
-                f"👤 {manager.full_name}\n\n"
-                f"🏬 Магазин:\n{format_store_name(store)}\n\n"
-                f"🔑 Код активації:\n{manager.activation_code}\n\n"
-                "⏳ Код дійсний 60 хвилин.\n\n"
-                "📲 Передайте цей код менеджеру.",
-                reply_markup=admin_users_menu(),
-            )
-            await callback.message.edit_text("✅ Обрано магазин. Продовжуйте в меню працівників.")
             await callback.answer()
         elif manager_id:
             # Change flow
@@ -956,6 +944,72 @@ async def admin_manager_select_store(callback: CallbackQuery, state: FSMContext)
         await state.clear()
         await callback.message.answer(
             "❌ Не вдалося завершити операцію.\n\nСпробуйте ще раз.",
+            reply_markup=admin_main_menu(),
+        )
+        await callback.answer()
+    finally:
+        db.close()
+
+
+def build_store_role_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text=label, callback_data=f"admin_staff_role:{role.value}")]
+            for role, label in STORE_ROLE_LABELS.items()
+        ]
+    )
+
+
+@router.callback_query(F.data.startswith("admin_staff_role:"), AdminFilter())
+async def admin_staff_select_role(callback: CallbackQuery, state: FSMContext):
+    db = SessionLocal()
+    try:
+        role_value = callback.data.split(":", 1)[1]
+        role = UserRole(role_value)
+        if role not in STORE_ROLE_LABELS:
+            raise ValueError("Unsupported store role")
+        data = await state.get_data()
+        full_name = data.get("full_name")
+        store_id = data.get("store_id")
+        if not full_name or not store_id:
+            await state.clear()
+            await callback.message.answer(
+                "❌ Дані створення втрачено. Почніть спочатку.",
+                reply_markup=admin_users_menu(),
+            )
+            await callback.answer()
+            return
+
+        store = StoreService.get_active_store(db, store_id)
+        employee = UserService.create(
+            db=db,
+            user=UserCreate(
+                full_name=full_name,
+                role=role,
+                store_id=store.id,
+            ),
+        )
+
+        await state.clear()
+        await callback.message.edit_text(
+            f"✅ Обрано посаду: {STORE_ROLE_LABELS[role]}."
+        )
+        await callback.message.answer(
+            "✅ Працівника магазину успішно створено.\n\n"
+            f"👤 {employee.full_name}\n"
+            f"💼 {STORE_ROLE_LABELS[role]}\n\n"
+            f"🏬 Магазин:\n{format_store_name(store)}\n\n"
+            f"🔑 Код активації:\n{employee.activation_code}\n\n"
+            "⏳ Код дійсний 60 хвилин.\n\n"
+            "📲 Передайте цей код працівнику.",
+            reply_markup=admin_users_menu(),
+        )
+        await callback.answer()
+    except Exception:
+        logger.exception("Failed to create store employee")
+        await state.clear()
+        await callback.message.answer(
+            "❌ Не вдалося створити працівника.\n\nСпробуйте ще раз.",
             reply_markup=admin_main_menu(),
         )
         await callback.answer()
@@ -1070,6 +1124,7 @@ async def manager_profile(callback: CallbackQuery, state: FSMContext):
         
         profile_text = (
             f"👤 {manager.full_name}\n\n"
+            f"💼 {STORE_ROLE_LABELS.get(manager.role, 'Працівник')}\n\n"
             f"{status}\n\n"
             f"🏪 {store_info}\n\n"
             f"📞 {telegram_username}"
@@ -1166,6 +1221,7 @@ async def manager_profile_repair_telegram(callback: CallbackQuery, state: FSMCon
         
         profile_text = (
             f"👤 {manager.full_name}\n\n"
+            f"💼 {STORE_ROLE_LABELS.get(manager.role, 'Працівник')}\n\n"
             f"{status}\n\n"
             f"🏪 {store_info}\n\n"
             f"📞 {telegram_username}"
@@ -1258,6 +1314,7 @@ async def manager_deactivate_confirm(callback: CallbackQuery, state: FSMContext)
         
         profile_text = (
             f"👤 {manager.full_name}\n\n"
+            f"💼 {STORE_ROLE_LABELS.get(manager.role, 'Працівник')}\n\n"
             f"{status}\n\n"
             f"🏪 {store_info}\n\n"
             f"📞 {telegram_username}"
@@ -3336,6 +3393,7 @@ async def manager_profile_back(callback: CallbackQuery, state: FSMContext):
         
         profile_text = (
             f"👤 {manager.full_name}\n\n"
+            f"💼 {STORE_ROLE_LABELS.get(manager.role, 'Працівник')}\n\n"
             f"{status}\n\n"
             f"🏪 {store_info}\n\n"
             f"📞 {telegram_username}"

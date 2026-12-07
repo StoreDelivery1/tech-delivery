@@ -56,6 +56,12 @@ def delivering_keyboard(
             ],
             [
                 InlineKeyboardButton(
+                    text="🏬 Залишити на складі",
+                    callback_data=f"leave:{order_id}",
+                )
+            ],
+            [
+                InlineKeyboardButton(
                     text="❌ Відмовитися від замовлення",
                     callback_data=f"decline:{order_id}",
                 )
@@ -75,7 +81,13 @@ def delivered_keyboard(
                     text="📍 Передано магазину",
                     callback_data=f"delivered:{order_id}",
                 )
-            ]
+            ],
+            [
+                InlineKeyboardButton(
+                    text="🏬 Залишити на складі",
+                    callback_data=f"leave:{order_id}",
+                )
+            ],
         ]
     )
 
@@ -95,3 +107,26 @@ def confirm_decline_order_keyboard(order_id: int) -> InlineKeyboardMarkup:
             ]
         ]
     )
+
+def leave_warehouse_keyboard(
+    order_id: int,
+    warehouses: list[tuple[str, str]],
+) -> InlineKeyboardMarkup:
+    rows = [
+        [
+            InlineKeyboardButton(
+                text=f"🏬 {label}",
+                callback_data=f"leave_wh:{order_id}:{key}",
+            )
+        ]
+        for key, label in warehouses
+    ]
+    rows.append(
+        [
+            InlineKeyboardButton(
+                text="↩️ Скасувати",
+                callback_data=f"leave_cancel:{order_id}",
+            )
+        ]
+    )
+    return InlineKeyboardMarkup(inline_keyboard=rows)

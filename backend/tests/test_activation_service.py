@@ -14,7 +14,7 @@ from app.services.activation_service import ActivationService
 
 
 class TestActivationService(unittest.TestCase):
-    def test_only_senior_store_roles_are_returned_by_manager_lookup(self):
+    def test_all_store_roles_are_returned_by_manager_lookup(self):
         engine = create_engine("sqlite:///:memory:")
         Base.metadata.create_all(engine)
         db = Session(engine)
@@ -52,13 +52,13 @@ class TestActivationService(unittest.TestCase):
         ]
         self.assertEqual(
             [manager.role if manager is not None else None for manager in managers],
-            [None, UserRole.SENIOR_SELLER, UserRole.DEPUTY_SENIOR_SELLER],
+            [UserRole.SELLER, UserRole.SENIOR_SELLER, UserRole.DEPUTY_SENIOR_SELLER],
         )
 
         db.close()
         engine.dispose()
 
-    def test_get_manager_rejects_active_and_inactive_sellers(self):
+    def test_get_manager_returns_active_seller_and_rejects_inactive(self):
         engine = create_engine("sqlite:///:memory:")
         Base.metadata.create_all(engine)
         db = Session(engine)
@@ -89,7 +89,7 @@ class TestActivationService(unittest.TestCase):
         db.add_all([active_seller, inactive_seller])
         db.commit()
 
-        self.assertIsNone(ActivationService.get_manager(db, 501))
+        self.assertEqual(ActivationService.get_manager(db, 501).role, UserRole.SELLER)
         self.assertIsNone(ActivationService.get_manager(db, 502))
 
         db.close()

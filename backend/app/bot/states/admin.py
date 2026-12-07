@@ -10,6 +10,7 @@ class AdminManagerState(StatesGroup):
     waiting_for_network = State()
     waiting_for_store_query = State()
     waiting_for_store_selection = State()
+    waiting_for_role = State()
 
 
 class AdminOrderSearchState(StatesGroup):

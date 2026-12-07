@@ -3,8 +3,19 @@ from datetime import datetime
 from sqlalchemy.orm import Session
 
 from app.models.order import Order, OrderStatus
+from app.models.store import Store
 from app.models.user import User, UserRole, CourierAvailability
+from app.services.order_number_service import OrderNumberService
 from app.services.order_status_service import OrderStatusService
+
+
+# Warehouses where a courier can leave goods that are already picked up.
+# key -> (button label, store name in the database)
+WAREHOUSES = {
+    "LGO": ("ЛГО", "ЛГО"),
+    "SHEVSKA": ("Шевська", "ШЕВСЬКА"),
+}
+LEAVE_AT_WAREHOUSE_STATUSES = (OrderStatus.PICKED_UP, OrderStatus.DELIVERING)
 
 
 class CourierService:
@@ -280,6 +291,100 @@ class CourierService:
             raise ValueError("Order cannot be declined in its current status.")
 
         return order
+
+    @staticmethod
+    def get_warehouse_store(db: Session, warehouse_key: str) -> Store:
+        if warehouse_key not in WAREHOUSES:
+            raise ValueError("Невідомий склад.")
+        _, store_name = WAREHOUSES[warehouse_key]
+        store = (
+            db.query(Store)
+            .filter(Store.name == store_name, Store.is_active.is_(True))
+            .first()
+        )
+        if store is None:
+            raise ValueError(f"Склад «{store_name}» не знайдено.")
+        return store
+
+    @staticmethod
+    def get_leaveable_order(db: Session, order_id: int, courier_id: int) -> Order:
+        CourierService.get_profile(db, courier_id)
+        order = CourierService._get_order_for_update(db, order_id)
+        if order.courier_id != courier_id:
+            raise ValueError("This order belongs to another courier.")
+        if order.status not in LEAVE_AT_WAREHOUSE_STATUSES:
+            raise ValueError("Залишити товар на складі можна лише після того, як ви його забрали.")
+        return order
+
+    @staticmethod
+    def available_warehouses_for(db: Session, order: Order) -> list[tuple[str, str]]:
+        """Warehouses the courier may choose for this order (not its destination)."""
+        options = []
+        for key, (label, _) in WAREHOUSES.items():
+            try:
+                store = CourierService.get_warehouse_store(db, key)
+            except ValueError:
+                continue
+            if store.id != order.to_store_id:
+                options.append((key, label))
+        return options
+
+    @staticmethod
+    def leave_at_warehouse(
+        db: Session,
+        order_id: int,
+        courier_id: int,
+        warehouse_key: str,
+    ) -> tuple[Order, Order]:
+        """Complete the courier's order at a warehouse and create a follow-up order
+        from that warehouse to the original destination store."""
+        order = CourierService.get_leaveable_order(db, order_id, courier_id)
+        warehouse = CourierService.get_warehouse_store(db, warehouse_key)
+        if warehouse.id == order.to_store_id:
+            raise ValueError("Товар і так везеться на цей склад — натисніть «Передано магазину».")
+
+        now = datetime.now()
+        note = f"Залишено кур'єром на складі {warehouse.name}."
+        order.status = OrderStatus.COMPLETED
+        order.delivered_at = now
+        order.confirmed_at = now
+        order.manager_comment = (
+            f"{order.manager_comment}\n{note}" if order.manager_comment else note
+        )
+
+        follow_up_comment = f"Товар залишено на складі {warehouse.name} (замовлення №{order.number})."
+        new_order = Order(
+            number=OrderNumberService.generate(db),
+            from_store_id=warehouse.id,
+            to_store_id=order.to_store_id,
+            created_by=order.created_by,
+            description=order.description,
+            size=order.size,
+            priority=order.priority,
+            manager_comment=follow_up_comment,
+            status=OrderStatus.WAITING_FOR_COURIER,
+        )
+        db.add(new_order)
+
+        courier = CourierService._get_courier_for_update(db, courier_id)
+        db.flush()
+        active_orders = (
+            db.query(Order)
+            .filter(
+                Order.courier_id == courier_id,
+                Order.status.in_(
+                    [OrderStatus.ACCEPTED, OrderStatus.PICKED_UP, OrderStatus.DELIVERING]
+                ),
+            )
+            .count()
+        )
+        if active_orders == 0 and courier.availability == CourierAvailability.BUSY:
+            courier.availability = CourierAvailability.AVAILABLE
+
+        db.commit()
+        db.refresh(order)
+        db.refresh(new_order)
+        return order, new_order
 
     @staticmethod
     def _get_order_for_update(db: Session, order_id: int) -> Order:

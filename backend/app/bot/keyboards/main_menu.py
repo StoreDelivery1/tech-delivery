@@ -36,7 +36,7 @@ def admin_staff_menu() -> ReplyKeyboardMarkup:
         keyboard=[
             [
                 KeyboardButton(
-                    text="➕ Додати менеджера",
+                    text="➕ Додати працівника магазину",
                 ),
                 KeyboardButton(
                     text="➕ Додати кур'єра",
@@ -59,7 +59,7 @@ def admin_users_menu() -> ReplyKeyboardMarkup:
         keyboard=[
             [
                 KeyboardButton(
-                    text="➕ Створити менеджера",
+                    text="➕ Створити працівника магазину",
                 ),
                 KeyboardButton(
                     text="➕ Створити кур'єра",
@@ -67,7 +67,7 @@ def admin_users_menu() -> ReplyKeyboardMarkup:
             ],
             [
                 KeyboardButton(
-                    text="👨‍💼 Менеджери",
+                    text="🏪 Працівники магазинів",
                 ),
                 KeyboardButton(
                     text="🚴 Кур'єри",
