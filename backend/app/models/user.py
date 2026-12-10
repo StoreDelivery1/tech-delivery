@@ -37,6 +37,7 @@ class CourierAvailability(str, enum.Enum):
     OFFLINE = "OFFLINE"
     AVAILABLE = "AVAILABLE"
     BUSY = "BUSY"
+    ON_BREAK = "ON_BREAK"
 
 
 class User(Base):
@@ -120,6 +121,19 @@ class User(Base):
             validate_strings=True,
         ),
         default=CourierAvailability.OFFLINE,
+    )
+
+    # Courier lunch break: when it started and whether the 10-minute reminder was sent.
+    break_started_at: Mapped[datetime | None] = mapped_column(
+        DateTime,
+        nullable=True,
+    )
+
+    break_warning_sent: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        server_default="false",
+        nullable=False,
     )
 
     store_id: Mapped[int | None] = mapped_column(

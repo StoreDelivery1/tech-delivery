@@ -6,6 +6,11 @@ from app.dependencies import get_db
 from app.models.user import User, UserRole, UserStatus
 from app.schemas.admin_panel import (
     PanelCourier,
+    PanelCourierCreate,
+    PanelCourierWithCode,
+    PanelOrder,
+    PanelOrderSummary,
+    PanelStats,
     PanelStaff,
     PanelStaffCreate,
     PanelStaffUpdate,
@@ -137,3 +142,110 @@ def panel_couriers(
     db: Session = Depends(get_db),
 ):
     return AdminPanelService.list_couriers(db)
+
+
+@router.post("/couriers", response_model=PanelCourierWithCode, status_code=201)
+def panel_create_courier(
+    payload: PanelCourierCreate,
+    current_user: User = Depends(admin_required),
+    db: Session = Depends(get_db),
+):
+    user = AdminPanelService.create_courier(db, payload.full_name)
+    return AdminPanelService.courier_to_dict(user, with_code=True)
+
+
+@router.get("/couriers/{user_id}", response_model=PanelCourierWithCode)
+def panel_courier_detail(
+    user_id: int,
+    current_user: User = Depends(admin_required),
+    db: Session = Depends(get_db),
+):
+    try:
+        user = AdminPanelService.get_courier(db, user_id)
+    except LookupError as exc:
+        _handle(exc)
+    return AdminPanelService.courier_to_dict(user, with_code=True)
+
+
+@router.post("/couriers/{user_id}/deactivate", response_model=PanelCourier)
+def panel_deactivate_courier(
+    user_id: int,
+    current_user: User = Depends(admin_required),
+    db: Session = Depends(get_db),
+):
+    try:
+        user = AdminPanelService.set_courier_status(db, user_id, UserStatus.INACTIVE)
+    except LookupError as exc:
+        _handle(exc)
+    return AdminPanelService.courier_to_dict(user)
+
+
+@router.post("/couriers/{user_id}/activate", response_model=PanelCourier)
+def panel_activate_courier(
+    user_id: int,
+    current_user: User = Depends(admin_required),
+    db: Session = Depends(get_db),
+):
+    try:
+        user = AdminPanelService.set_courier_status(db, user_id, UserStatus.ACTIVE)
+    except LookupError as exc:
+        _handle(exc)
+    return AdminPanelService.courier_to_dict(user)
+
+
+@router.post("/couriers/{user_id}/reset-telegram", response_model=PanelCourierWithCode)
+def panel_reset_courier_telegram(
+    user_id: int,
+    current_user: User = Depends(admin_required),
+    db: Session = Depends(get_db),
+):
+    try:
+        user = AdminPanelService.reset_courier_telegram(db, user_id)
+    except LookupError as exc:
+        _handle(exc)
+    return AdminPanelService.courier_to_dict(user, with_code=True)
+
+
+@router.get("/stats", response_model=PanelStats)
+def panel_stats(
+    period: str = "today",
+    current_user: User = Depends(admin_required),
+    db: Session = Depends(get_db),
+):
+    try:
+        return AdminPanelService.courier_stats(db, period)
+    except ValueError as exc:
+        _handle(exc)
+
+
+@router.get("/orders/summary", response_model=PanelOrderSummary)
+def panel_orders_summary(
+    current_user: User = Depends(admin_required),
+    db: Session = Depends(get_db),
+):
+    return AdminPanelService.order_summary(db)
+
+
+@router.get("/orders", response_model=list[PanelOrder])
+def panel_orders(
+    group: str | None = None,
+    q: str | None = None,
+    current_user: User = Depends(admin_required),
+    db: Session = Depends(get_db),
+):
+    try:
+        return AdminPanelService.list_orders(db, group, q)
+    except ValueError as exc:
+        _handle(exc)
+
+
+@router.get("/orders/{order_id}", response_model=PanelOrder)
+def panel_order_detail(
+    order_id: int,
+    current_user: User = Depends(admin_required),
+    db: Session = Depends(get_db),
+):
+    try:
+        return AdminPanelService.get_order(db, order_id)
+    except LookupError as exc:
+        _handle(exc)

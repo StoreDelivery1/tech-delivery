@@ -6,6 +6,8 @@ from aiogram.types import (
 from app.core.config import settings
 
 ADMIN_PANEL_BUTTON = "🖥 Панель керування"
+COURIER_BREAK_START = "🍽 Обід"
+COURIER_BREAK_END = "✅ Повернутися з обіду"
 
 
 def admin_main_menu() -> ReplyKeyboardMarkup:
@@ -94,17 +96,22 @@ def courier_main_menu(courier=None) -> ReplyKeyboardMarkup:
 
     # Determine shift button based on courier availability
     shift_button_text = "🟢 Почати зміну"
-    if courier and hasattr(courier, "availability"):
-        if courier.availability in (CourierAvailability.AVAILABLE, CourierAvailability.BUSY):
-            shift_button_text = "🔴 Завершити зміну"
+    break_button_text = None
+    availability = getattr(courier, "availability", None) if courier else None
+    if availability in (CourierAvailability.AVAILABLE, CourierAvailability.BUSY):
+        shift_button_text = "🔴 Завершити зміну"
+        break_button_text = COURIER_BREAK_START
+    elif availability == CourierAvailability.ON_BREAK:
+        shift_button_text = "🔴 Завершити зміну"
+        break_button_text = COURIER_BREAK_END
+
+    shift_row = [KeyboardButton(text=shift_button_text)]
+    if break_button_text:
+        shift_row.append(KeyboardButton(text=break_button_text))
 
     return ReplyKeyboardMarkup(
         keyboard=[
-            [
-                KeyboardButton(
-                    text=shift_button_text,
-                ),
-            ],
+            shift_row,
             [
                 KeyboardButton(
                     text="📦 Вільні замовлення",

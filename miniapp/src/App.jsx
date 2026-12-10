@@ -4,8 +4,12 @@ import { tg } from "./tg.js";
 import StaffScreen from "./screens/StaffScreen.jsx";
 import CouriersScreen from "./screens/CouriersScreen.jsx";
 import StoresScreen from "./screens/StoresScreen.jsx";
+import OrdersScreen from "./screens/OrdersScreen.jsx";
+import StatsScreen from "./screens/StatsScreen.jsx";
 
 const TABS = [
+  { id: "orders", label: "Замовлення" },
+  { id: "stats", label: "Статистика" },
   { id: "staff", label: "Працівники" },
   { id: "couriers", label: "Кур'єри" },
   { id: "stores", label: "Магазини" },
@@ -13,7 +17,7 @@ const TABS = [
 
 export default function App() {
   const [state, setState] = useState({ phase: "loading" });
-  const [tab, setTab] = useState("staff");
+  const [tab, setTab] = useState("orders");
 
   useEffect(() => {
     const initData = tg?.initData;
@@ -49,6 +53,8 @@ export default function App() {
         ))}
       </nav>
       <main>
+        {tab === "orders" && <OrdersScreen />}
+        {tab === "stats" && <StatsScreen />}
         {tab === "staff" && <StaffScreen />}
         {tab === "couriers" && <CouriersScreen />}
         {tab === "stores" && <StoresScreen />}

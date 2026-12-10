@@ -54,4 +54,13 @@ export const api = {
   activate: (id) => request(`/admin/panel/staff/${id}/activate`, { method: "POST" }),
   resetTelegram: (id) => request(`/admin/panel/staff/${id}/reset-telegram`, { method: "POST" }),
   couriers: () => request("/admin/panel/couriers"),
+  courier: (id) => request(`/admin/panel/couriers/${id}`),
+  createCourier: (body) => request("/admin/panel/couriers", { method: "POST", body }),
+  deactivateCourier: (id) => request(`/admin/panel/couriers/${id}/deactivate`, { method: "POST" }),
+  activateCourier: (id) => request(`/admin/panel/couriers/${id}/activate`, { method: "POST" }),
+  resetCourierTelegram: (id) => request(`/admin/panel/couriers/${id}/reset-telegram`, { method: "POST" }),
+  stats: (period) => request(`/admin/panel/stats${query({ period })}`),
+  orderSummary: () => request("/admin/panel/orders/summary"),
+  orders: (filters) => request(`/admin/panel/orders${query(filters)}`),
+  order: (id) => request(`/admin/panel/orders/${id}`),
 };

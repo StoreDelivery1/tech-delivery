@@ -50,3 +50,64 @@ class PanelCourier(BaseModel):
     username: str | None
     telegram_linked: bool
     last_login_at: datetime | None
+
+
+class PanelCourierWithCode(PanelCourier):
+    activation_code: str | None
+    activation_code_expires_at: datetime | None
+
+
+class PanelCourierCreate(BaseModel):
+    full_name: str = Field(min_length=2, max_length=255)
+
+
+class PanelSizeCounts(BaseModel):
+    total: int
+    SMALL: int
+    MEDIUM: int
+    LARGE: int
+    NONE: int
+
+
+class PanelCourierStats(PanelSizeCounts):
+    courier_id: int
+    full_name: str
+
+
+class PanelStats(BaseModel):
+    period: str
+    totals: PanelSizeCounts
+    couriers: list[PanelCourierStats]
+
+
+class PanelOrderSummary(BaseModel):
+    waiting: int
+    in_progress: int
+    awaiting: int
+    delivered: int
+    canceled: int
+    urgent: int
+
+
+class PanelOrder(BaseModel):
+    id: int
+    number: str
+    status: str
+    status_label: str
+    group: str
+    from_store: str
+    to_store: str
+    description: str
+    size: str | None
+    size_label: str
+    priority: str
+    courier_name: str | None
+    creator_name: str | None
+    manager_comment: str | None
+    created_at: datetime | None
+    accepted_at: datetime | None
+    picked_up_at: datetime | None
+    delivered_at: datetime | None
+    confirmed_at: datetime | None
+    is_urgent: bool
+    urgent_reason: str | None

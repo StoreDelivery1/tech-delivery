@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy.orm import Session
 
@@ -16,6 +16,10 @@ WAREHOUSES = {
     "SHEVSKA": ("Шевська", "ШЕВСЬКА"),
 }
 LEAVE_AT_WAREHOUSE_STATUSES = (OrderStatus.PICKED_UP, OrderStatus.DELIVERING)
+
+BREAK_DURATION = timedelta(minutes=60)
+BREAK_WARNING_BEFORE_END = timedelta(minutes=10)
+ACTIVE_ORDER_STATUSES = (OrderStatus.ACCEPTED, OrderStatus.PICKED_UP, OrderStatus.DELIVERING)
 
 
 class CourierService:
@@ -92,6 +96,11 @@ class CourierService:
         order = CourierService._get_order_for_update(db, order_id)
         courier = CourierService._get_courier_for_update(db, courier_id)
 
+        if courier.availability == CourierAvailability.ON_BREAK:
+            raise ValueError(
+                "Ви на обіді. Натисніть «✅ Повернутися з обіду», щоб приймати заявки."
+            )
+
         order = OrderStatusService.accept(
             db=db,
             order=order,
@@ -113,6 +122,8 @@ class CourierService:
 
         if courier.availability == CourierAvailability.AVAILABLE:
             raise ValueError("Зміна вже розпочата")
+        if courier.availability == CourierAvailability.ON_BREAK:
+            raise ValueError("Ви на обіді. Натисніть «✅ Повернутися з обіду».")
 
         courier.availability = CourierAvailability.AVAILABLE
         db.commit()
@@ -147,9 +158,101 @@ class CourierService:
             )
 
         courier.availability = CourierAvailability.OFFLINE
+        CourierService._clear_break(courier)
         db.commit()
         db.refresh(courier)
         return courier
+
+    # ── Lunch break ────────────────────────────────────────────────────────
+
+    @staticmethod
+    def _clear_break(courier: User) -> None:
+        courier.break_started_at = None
+        courier.break_warning_sent = False
+
+    @staticmethod
+    def break_ends_at(courier: User) -> datetime | None:
+        if courier.break_started_at is None:
+            return None
+        return courier.break_started_at + BREAK_DURATION
+
+    @staticmethod
+    def start_break(db: Session, courier_id: int, now: datetime | None = None) -> User:
+        """AVAILABLE → ON_BREAK for one hour. New orders are not offered meanwhile."""
+        courier = CourierService._get_courier_for_update(db, courier_id)
+        if courier.availability == CourierAvailability.ON_BREAK:
+            raise ValueError("Ви вже на обіді.")
+        if courier.availability == CourierAvailability.OFFLINE:
+            raise ValueError("Спершу почніть зміну.")
+        active = (
+            db.query(Order)
+            .filter(Order.courier_id == courier_id, Order.status.in_(ACTIVE_ORDER_STATUSES))
+            .count()
+        )
+        if active > 0:
+            raise ValueError("Спершу завершіть активні замовлення, а потім ідіть на обід.")
+        courier.availability = CourierAvailability.ON_BREAK
+        courier.break_started_at = now or datetime.utcnow()
+        courier.break_warning_sent = False
+        db.commit()
+        db.refresh(courier)
+        return courier
+
+    @staticmethod
+    def end_break(db: Session, courier_id: int) -> User:
+        """ON_BREAK → AVAILABLE (early return or automatic end)."""
+        courier = CourierService._get_courier_for_update(db, courier_id)
+        if courier.availability != CourierAvailability.ON_BREAK:
+            raise ValueError("Ви зараз не на обіді.")
+        courier.availability = CourierAvailability.AVAILABLE
+        CourierService._clear_break(courier)
+        db.commit()
+        db.refresh(courier)
+        return courier
+
+    @staticmethod
+    def due_break_warnings(db: Session, now: datetime | None = None) -> list[User]:
+        """Couriers whose break ends within 10 minutes; marks the reminder as sent."""
+        now = now or datetime.utcnow()
+        threshold = now - (BREAK_DURATION - BREAK_WARNING_BEFORE_END)
+        couriers = (
+            db.query(User)
+            .filter(
+                User.role == UserRole.COURIER,
+                User.availability == CourierAvailability.ON_BREAK,
+                User.break_started_at.isnot(None),
+                User.break_started_at <= threshold,
+                User.break_started_at > now - BREAK_DURATION,
+                User.break_warning_sent.is_(False),
+            )
+            .with_for_update()
+            .all()
+        )
+        for courier in couriers:
+            courier.break_warning_sent = True
+        db.commit()
+        return couriers
+
+    @staticmethod
+    def expire_breaks(db: Session, now: datetime | None = None) -> list[User]:
+        """Return couriers to AVAILABLE once their hour is over."""
+        now = now or datetime.utcnow()
+        couriers = (
+            db.query(User)
+            .filter(
+                User.role == UserRole.COURIER,
+                User.availability == CourierAvailability.ON_BREAK,
+                User.break_started_at.isnot(None),
+                User.break_started_at <= now - BREAK_DURATION,
+            )
+            .with_for_update()
+            .all()
+        )
+        for courier in couriers:
+            courier.availability = CourierAvailability.AVAILABLE
+            CourierService._clear_break(courier)
+        db.commit()
+        return couriers
 
     @staticmethod
     def set_busy(db: Session, courier_id: int) -> User:

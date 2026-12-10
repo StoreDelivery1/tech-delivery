@@ -6,7 +6,11 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 
 from app.bot.bot import bot
 from app.bot.filters.roles import CourierFilter
-from app.bot.keyboards.main_menu import courier_main_menu
+from app.bot.keyboards.main_menu import (
+    COURIER_BREAK_END,
+    COURIER_BREAK_START,
+    courier_main_menu,
+)
 from app.bot.keyboards.order_inline import (
     accept_order_keyboard,
     confirm_decline_order_keyboard,
@@ -17,6 +21,7 @@ from app.bot.keyboards.order_inline import (
 )
 from app.bot.utils.order_formatter import format_order
 from app.bot.utils.store_formatter import format_store_name
+from app.bot.utils.time_format import format_kyiv_time
 from app.database.session import SessionLocal
 from app.models.order import Order, OrderStatus
 from app.models.user import User
@@ -183,6 +188,44 @@ async def end_shift_handler(message: Message):
             reply_markup=courier_main_menu(courier),
         )
 
+    except ValueError as e:
+        await message.answer(f"❌ {e}")
+    finally:
+        db.close()
+
+
+@router.message(F.text == COURIER_BREAK_START, CourierFilter())
+async def start_break_handler(message: Message):
+    db = SessionLocal()
+    try:
+        courier = ActivationService.get_courier(db, message.from_user.id)
+        courier = CourierService.start_break(db, courier.id)
+        ends_at = format_kyiv_time(CourierService.break_ends_at(courier))
+        await message.answer(
+            f"🍽 Смачного! Обід триває 1 годину — до {ends_at}.\n\n"
+            "Поки ви на обіді, нові заявки не надходитимуть. "
+            "За 10 хвилин до кінця я нагадаю, а о "
+            f"{ends_at} автоматично поверну вас на зміну.\n\n"
+            "Якщо закінчите раніше — натисніть «✅ Повернутися з обіду».",
+            reply_markup=courier_main_menu(courier),
+        )
+    except ValueError as e:
+        await message.answer(f"❌ {e}")
+    finally:
+        db.close()
+
+
+@router.message(F.text == COURIER_BREAK_END, CourierFilter())
+async def end_break_handler(message: Message):
+    db = SessionLocal()
+    try:
+        courier = ActivationService.get_courier(db, message.from_user.id)
+        courier = CourierService.end_break(db, courier.id)
+        await message.answer(
+            "✅ Ви знову на зміні. Нові заявки надходитимуть як завжди.",
+            reply_markup=courier_main_menu(courier),
+        )
+        await DistributionService.distribute_next_waiting_order(bot, db, courier)
     except ValueError as e:
         await message.answer(f"❌ {e}")
     finally:

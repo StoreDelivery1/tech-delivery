@@ -153,11 +153,15 @@ def build_couriers_list_keyboard(couriers: list, page: int = 0, page_size: int =
         [c for c in couriers if c.availability == CourierAvailability.AVAILABLE],
         key=lambda c: c.full_name
     )
+    on_break_couriers = sorted(
+        [c for c in couriers if c.availability == CourierAvailability.ON_BREAK],
+        key=lambda c: c.full_name
+    )
     offline_couriers = sorted(
         [c for c in couriers if c.availability == CourierAvailability.OFFLINE],
         key=lambda c: c.full_name
     )
-    sorted_couriers = busy_couriers + available_couriers + offline_couriers
+    sorted_couriers = busy_couriers + available_couriers + on_break_couriers + offline_couriers
     
     # Pagination
     total_pages = (len(sorted_couriers) + page_size - 1) // page_size
@@ -177,6 +181,8 @@ def build_couriers_list_keyboard(couriers: list, page: int = 0, page_size: int =
                 status_emoji = "🟢 "
             elif courier.availability == CourierAvailability.OFFLINE:
                 status_emoji = "⚫ "
+            elif courier.availability == CourierAvailability.ON_BREAK:
+                status_emoji = "🍽 "
             
             button_text = f"{status_emoji}{courier.full_name}"
             
@@ -1414,6 +1420,7 @@ async def courier_profile(callback: CallbackQuery, state: FSMContext):
             CourierAvailability.AVAILABLE: "🟢 На зміні",
             CourierAvailability.BUSY: "🟡 Виконує доставку",
             CourierAvailability.OFFLINE: "⚫ Поза зміною",
+            CourierAvailability.ON_BREAK: "🍽 На обіді",
         }
         status = status_map.get(courier.availability, "—")
         
@@ -1500,6 +1507,7 @@ async def courier_profile_repair_telegram(callback: CallbackQuery, state: FSMCon
             CourierAvailability.AVAILABLE: "🟢 На зміні",
             CourierAvailability.BUSY: "🟡 Виконує доставку",
             CourierAvailability.OFFLINE: "⚫ Поза зміною",
+            CourierAvailability.ON_BREAK: "🍽 На обіді",
         }
         status = status_map.get(courier.availability, "—")
         
@@ -1606,6 +1614,7 @@ async def courier_deactivate_confirm(callback: CallbackQuery, state: FSMContext)
             CourierAvailability.AVAILABLE: "🟢 На зміні",
             CourierAvailability.BUSY: "🟡 Виконує доставку",
             CourierAvailability.OFFLINE: "⚫ Поза зміною",
+            CourierAvailability.ON_BREAK: "🍽 На обіді",
         }
         status = status_map.get(courier.availability, "—")
         
@@ -1779,6 +1788,7 @@ async def courier_profile_back(callback: CallbackQuery, state: FSMContext):
             CourierAvailability.AVAILABLE: "🟢 На зміні",
             CourierAvailability.BUSY: "🟡 Виконує доставку",
             CourierAvailability.OFFLINE: "⚫ Поза зміною",
+            CourierAvailability.ON_BREAK: "🍽 На обіді",
         }
         status = status_map.get(courier.availability, "—")
         
@@ -1878,7 +1888,8 @@ async def admin_stats_today(callback: CallbackQuery):
         
         # Get courier statistics
         all_couriers = db.query(User).filter(User.role == UserRole.COURIER).all()
-        on_shift_count = len([c for c in all_couriers if c.availability in (CourierAvailability.AVAILABLE, CourierAvailability.BUSY)])
+        on_shift_count = len([c for c in all_couriers if c.availability in (CourierAvailability.AVAILABLE, CourierAvailability.BUSY, CourierAvailability.ON_BREAK)])
+        on_break_count = len([c for c in all_couriers if c.availability == CourierAvailability.ON_BREAK])
         available_count = len([c for c in all_couriers if c.availability == CourierAvailability.AVAILABLE])
         busy_count = len([c for c in all_couriers if c.availability == CourierAvailability.BUSY])
         
@@ -1891,7 +1902,8 @@ async def admin_stats_today(callback: CallbackQuery):
             f"❌ Скасовано: {canceled_count}\n\n"
             f"🚴 Кур'єрів на зміні: {on_shift_count}\n"
             f"🟢 Вільних кур'єрів: {available_count}\n"
-            f"🟡 Кур'єрів на доставці: {busy_count}"
+            f"🟡 Кур'єрів на доставці: {busy_count}\n"
+            f"🍽 На обіді: {on_break_count}"
         )
         
         await callback.message.edit_text(
