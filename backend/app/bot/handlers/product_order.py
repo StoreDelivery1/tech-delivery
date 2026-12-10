@@ -18,6 +18,8 @@ from app.services.notification_service import NotificationService
 from app.services.order_service import OrderService
 from app.services.order_status_service import OrderStatusService
 from app.services.store_service import StoreService
+from app.services.store_search_service import StoreSearchService
+from app.models.store import StoreNetwork
 
 logger = logging.getLogger(__name__)
 router = Router()
@@ -25,16 +27,32 @@ router.message.filter(ManagerFilter())
 router.callback_query.filter(ManagerFilter())
 
 
-def build_product_store_keyboard(stores: list) -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [InlineKeyboardButton(
-                text=format_store_name(store),
-                callback_data=f"product_source_store:{store.id}",
-            )]
-            for store in stores
-        ]
-    )
+SOURCE_PROMPT = (
+    "🏪 Звідки забрати товар?\n\n"
+    "Натисніть магазин нижче або напишіть частину назви — "
+    "можна латиницею чи з помилкою (наприклад: фор, shev, сц, вокзал)."
+)
+
+PRODUCT_NETWORKS = {
+    "apple": ("🍏 Appleroom", StoreNetwork.APPLE_ROOM),
+    "yabko": ("🍎 Ябко", StoreNetwork.JABKO),
+}
+
+
+def build_product_store_keyboard(stores: list, with_all_button: bool = False) -> InlineKeyboardMarkup:
+    rows = [
+        [InlineKeyboardButton(
+            text=StoreSearchService.button_label(store, stores),
+            callback_data=f"product_source_store:{store.id}",
+        )]
+        for store in stores
+    ]
+    if with_all_button:
+        rows.append([
+            InlineKeyboardButton(text=label, callback_data=f"product_network:{key}")
+            for key, (label, _) in PRODUCT_NETWORKS.items()
+        ])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def build_product_size_keyboard() -> InlineKeyboardMarkup:
@@ -87,10 +105,68 @@ async def start_product_order(message: Message, state: FSMContext):
 
         await state.set_state(ProductOrderState.waiting_for_source_store)
         await state.update_data(destination_store_id=manager.store_id)
+        frequent = StoreSearchService.frequent_sources(db, manager.store_id)
+        text = SOURCE_PROMPT
+        if frequent:
+            text += "\n\n⭐ Звідки ви замовляєте найчастіше:"
+        text += "\n\nАбо оберіть мережу, щоб побачити всі магазини:"
         await message.answer(
-            "🏪 Оберіть магазин, звідки забрати товар:",
+            text,
+            reply_markup=build_product_store_keyboard(frequent, with_all_button=True),
+        )
+    finally:
+        db.close()
+
+
+@router.callback_query(ProductOrderState.waiting_for_source_store, F.data.startswith("product_network:"))
+async def show_product_network(callback: CallbackQuery, state: FSMContext):
+    key = callback.data.split(":", 1)[1]
+    label, network = PRODUCT_NETWORKS.get(key, (None, None))
+    if network is None:
+        await callback.answer()
+        return
+    db = SessionLocal()
+    try:
+        data = await state.get_data()
+        own_store_id = data.get("destination_store_id")
+        stores = [s for s in StoreService.get_stores_by_network(db, network) if s.id != own_store_id]
+        stores.sort(key=lambda s: format_store_name(s).casefold())
+        await callback.message.answer(
+            f"{label}: оберіть магазин або напишіть частину назви.",
             reply_markup=build_product_store_keyboard(stores),
         )
+        await callback.answer()
+    finally:
+        db.close()
+
+
+@router.message(ProductOrderState.waiting_for_source_store)
+async def search_product_source_store(message: Message, state: FSMContext):
+    query = (message.text or "").strip()
+    if not query:
+        await message.answer(SOURCE_PROMPT)
+        return
+    db = SessionLocal()
+    try:
+        data = await state.get_data()
+        own_store_id = data.get("destination_store_id")
+        results = StoreSearchService.search(db, query, exclude_store_ids={own_store_id} if own_store_id else None)
+        matches, suggestions = StoreSearchService.split_matches(results)
+        if matches:
+            await message.answer(
+                f"🔍 Знайдено магазинів: {len(matches)}. Оберіть потрібний:",
+                reply_markup=build_product_store_keyboard(matches),
+            )
+        elif suggestions:
+            await message.answer(
+                "🤔 Точного збігу немає. Можливо, ви мали на увазі:",
+                reply_markup=build_product_store_keyboard(suggestions, with_all_button=True),
+            )
+        else:
+            await message.answer(
+                "❌ Магазин не знайдено. Спробуйте написати інакше або оберіть мережу:",
+                reply_markup=build_product_store_keyboard([], with_all_button=True),
+            )
     finally:
         db.close()
 
@@ -100,6 +176,10 @@ async def select_product_source_store(callback: CallbackQuery, state: FSMContext
     store_id = int(callback.data.split(":", 1)[1])
     db = SessionLocal()
     try:
+        data = await state.get_data()
+        if store_id == data.get("destination_store_id"):
+            await callback.answer("❌ Це ваш магазин — оберіть інший.", show_alert=True)
+            return
         try:
             store = StoreService.get_active_store(db, store_id)
         except ValueError as exc:

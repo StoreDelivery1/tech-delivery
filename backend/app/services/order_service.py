@@ -65,6 +65,9 @@ class OrderService:
         StoreService.get_active_store(db, current_user.store_id)
         StoreService.get_active_store(db, order.to_store_id)
 
+        if order.to_store_id == current_user.store_id:
+            raise ValueError("Не можна відправити замовлення у власний магазин.")
+
         new_order = Order(
             number=OrderNumberService.generate(db),
             from_store_id=current_user.store_id,

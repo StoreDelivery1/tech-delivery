@@ -30,6 +30,7 @@ from app.services.manager_service import ManagerService, _is_product_order
 from app.services.notification_service import NotificationService
 from app.services.order_status_service import OrderStatusService
 from app.services.store_service import StoreService
+from app.services.store_search_service import StoreSearchService
 
 logger = logging.getLogger(__name__)
 router = Router()
@@ -44,7 +45,7 @@ NETWORKS = {
         "network": StoreNetwork.APPLE_ROOM,
     },
     "yabko": {
-        "label": "🍏 Ябко",
+        "label": "🍎 Ябко",
         "network": StoreNetwork.JABKO,
     },
 }
@@ -84,16 +85,25 @@ def build_network_keyboard(db) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 
-def build_store_keyboard(stores: list) -> InlineKeyboardMarkup:
+DESTINATION_PROMPT = (
+    "🏪 Куди відправляємо?\n\n"
+    "Натисніть магазин нижче або напишіть частину назви — "
+    "можна латиницею чи з помилкою (наприклад: фор, shev, сц, вокзал)."
+)
+
+
+def build_store_keyboard(stores: list, with_all_button: bool = False) -> InlineKeyboardMarkup:
     buttons = [
         [
             InlineKeyboardButton(
-                text=format_store_name(store),
+                text=StoreSearchService.button_label(store, stores),
                 callback_data=f"manager_select_store:{store.id}",
             )
         ]
         for store in stores
     ]
+    if with_all_button:
+        buttons.append([InlineKeyboardButton(text="📋 Усі магазини за мережами", callback_data="manager_show_networks")])
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 
@@ -173,7 +183,21 @@ async def start_manager_order(message: Message, state: FSMContext):
 
         await state.set_state(ManagerOrderState.waiting_for_destination_store)
         await state.update_data(selected_network=None, destination_store_candidates=None)
-        await message.answer("🏢 Оберіть мережу", reply_markup=build_network_keyboard(db))
+        frequent = StoreSearchService.frequent_destinations(db, manager.id, manager.store_id)
+        text = DESTINATION_PROMPT
+        if frequent:
+            text += "\n\n⭐ Ваші часті магазини:"
+        await message.answer(text, reply_markup=build_store_keyboard(frequent, with_all_button=True))
+    finally:
+        db.close()
+
+
+@router.callback_query(F.data == "manager_show_networks")
+async def show_networks(callback: CallbackQuery, state: FSMContext):
+    db = SessionLocal()
+    try:
+        await callback.message.answer("🏢 Оберіть мережу", reply_markup=build_network_keyboard(db))
+        await callback.answer()
     finally:
         db.close()
 
@@ -182,18 +206,24 @@ async def start_manager_order(message: Message, state: FSMContext):
 async def select_network(callback: CallbackQuery, state: FSMContext):
     network_key = callback.data.split(":", 1)[1]
     await state.update_data(selected_network=network_key, destination_store_candidates=None)
-    await callback.message.edit_text(
-        "🔎 Введіть частину назви магазину\n\n"
-        "Приклади:\n"
-        "фор\n"
-        "гор\n"
-        "гал\n"
-        "шев\n"
-        "vict\n"
-        "king"
-    )
-    await callback.message.answer("🔙 Змінити мережу", reply_markup=build_search_keyboard())
-    await callback.answer()
+    network_value = NETWORKS.get(network_key, {}).get("network")
+    db = SessionLocal()
+    try:
+        manager = ActivationService.get_manager(db, callback.from_user.id)
+        own_store_id = getattr(manager, "store_id", None)
+        stores = [
+            s for s in StoreService.get_stores_by_network(db, network_value)
+            if s.id != own_store_id
+        ] if network_value is not None else []
+        stores.sort(key=lambda s: format_store_name(s).casefold())
+        await callback.message.edit_text(
+            f"{NETWORKS.get(network_key, {}).get('label', '')}: оберіть магазин "
+            "або напишіть частину назви.",
+            reply_markup=build_store_keyboard(stores),
+        )
+        await callback.answer()
+    finally:
+        db.close()
 
 
 @router.message(ManagerOrderState.waiting_for_destination_store)
@@ -232,35 +262,42 @@ async def process_destination_store(message: Message, state: FSMContext):
                 await message.answer("📝 Введіть опис замовлення")
                 return
 
-        selected_network = data.get("selected_network")
-        if not selected_network:
-            await message.answer("🏢 Спочатку оберіть мережу")
+        manager = ActivationService.get_manager(db, message.from_user.id)
+        own_store_id = getattr(manager, "store_id", None)
+        user_text = (message.text or "").strip()
+        if not user_text:
+            await message.answer(DESTINATION_PROMPT)
             return
 
-        network_value = NETWORKS.get(selected_network, {}).get("network")
-        if network_value is None:
-            await message.answer("🏢 Спочатку оберіть мережу")
-            return
-
-        user_text = message.text.strip()
-        matches = StoreService.search_stores(db, user_text, network_value)
-
-        if not matches:
-            await message.answer("❌ Магазин не знайдено.\nСпробуйте ще раз.")
-            return
-
-        if len(matches) == 1:
-            selected_store = matches[0]
+        results = StoreSearchService.search(
+            db, user_text, exclude_store_ids={own_store_id} if own_store_id else None
+        )
+        selected_store = StoreSearchService.auto_select(results)
+        if selected_store is not None:
             await state.update_data(destination_store_id=selected_store.id, destination_store_candidates=None)
             await state.set_state(ManagerOrderState.waiting_for_description)
             await message.answer(f"✅ Обрано магазин\n\n{format_store_name(selected_store)}")
             await message.answer("📝 Введіть опис замовлення")
             return
 
-        await state.update_data(destination_store_candidates=[store.id for store in matches])
+        matches, suggestions = StoreSearchService.split_matches(results)
+        if matches:
+            await state.update_data(destination_store_candidates=[store.id for store in matches])
+            await message.answer(
+                f"🔍 Знайдено магазинів: {len(matches)}. Оберіть потрібний:",
+                reply_markup=build_store_keyboard(matches),
+            )
+            return
+        if suggestions:
+            await state.update_data(destination_store_candidates=[store.id for store in suggestions])
+            await message.answer(
+                "🤔 Точного збігу немає. Можливо, ви мали на увазі:",
+                reply_markup=build_store_keyboard(suggestions, with_all_button=True),
+            )
+            return
         await message.answer(
-            f"🔍 Знайдено {len(matches)} магазинів",
-            reply_markup=build_store_keyboard(matches),
+            "❌ Магазин не знайдено. Спробуйте написати інакше або оберіть зі списку.",
+            reply_markup=build_store_keyboard([], with_all_button=True),
         )
     except Exception as exc:
         await message.answer(f"❌ {exc}")
@@ -273,6 +310,10 @@ async def select_store(callback: CallbackQuery, state: FSMContext):
     store_id = int(callback.data.split(":", 1)[1])
     db = SessionLocal()
     try:
+        manager = ActivationService.get_manager(db, callback.from_user.id)
+        if manager is not None and manager.store_id == store_id:
+            await callback.answer("❌ Це ваш магазин — оберіть інший.", show_alert=True)
+            return
         store = StoreService.get_active_store(db, store_id)
         await state.update_data(destination_store_id=store.id, destination_store_candidates=None)
         await state.set_state(ManagerOrderState.waiting_for_description)
