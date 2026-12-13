@@ -2,7 +2,7 @@ from datetime import datetime, timedelta
 
 from sqlalchemy.orm import Session
 
-from app.models.order import Order, OrderStatus
+from app.models.order import DELIVERED_STATUSES, FINISHED_STATUSES, Order, OrderStatus
 from app.models.store import Store
 from app.models.user import User, UserRole, CourierAvailability
 from app.services.order_number_service import OrderNumberService
@@ -538,8 +538,7 @@ class CourierService:
             db.query(Order)
             .filter(
                 Order.courier_id == user_id,
-                Order.status != OrderStatus.DELIVERED,
-                Order.status != OrderStatus.CANCELED,
+                Order.status.notin_(FINISHED_STATUSES),
             )
             .count()
         )
@@ -548,7 +547,7 @@ class CourierService:
             db.query(Order)
             .filter(
                 Order.courier_id == user_id,
-                Order.status == OrderStatus.DELIVERED,
+                Order.status.in_(DELIVERED_STATUSES),
             )
             .count()
         )

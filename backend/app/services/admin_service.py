@@ -3,7 +3,7 @@ from datetime import date
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.models.order import Order, OrderStatus
+from app.models.order import DELIVERED_STATUSES, FINISHED_STATUSES, Order, OrderStatus
 from app.models.store import Store
 from app.models.user import STORE_MANAGEMENT_ROLES, User, UserRole
 
@@ -41,8 +41,7 @@ class AdminService:
         active_orders = (
             db.query(Order)
             .filter(
-                Order.status != OrderStatus.DELIVERED,
-                Order.status != OrderStatus.CANCELED,
+                Order.status.notin_(FINISHED_STATUSES),
             )
             .count()
         )
@@ -50,7 +49,7 @@ class AdminService:
         delivered_today = (
             db.query(Order)
             .filter(
-                Order.status == OrderStatus.DELIVERED,
+                Order.status.in_(DELIVERED_STATUSES),
                 func.date(Order.delivered_at) == date.today(),
             )
             .count()

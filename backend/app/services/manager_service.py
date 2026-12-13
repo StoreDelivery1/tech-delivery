@@ -1,7 +1,7 @@
 from sqlalchemy import and_, not_, or_
 from sqlalchemy.orm import Session, joinedload
 
-from app.models.order import Order, OrderStatus
+from app.models.order import DELIVERED_STATUSES, Order, OrderStatus
 from app.models.user import STORE_MANAGEMENT_ROLES, User, UserRole, UserStatus
 from app.schemas.order import ManagerOrderCreate
 from app.services.order_service import OrderService
@@ -13,9 +13,12 @@ _ACTIVE_STATUSES = [
     OrderStatus.ACCEPTED,
     OrderStatus.PICKED_UP,
     OrderStatus.DELIVERING,
+    OrderStatus.AWAITING_CONFIRMATION,
+    OrderStatus.DELIVERY_PROBLEM,
 ]
 
 _COMPLETED_STATUSES = [
+    OrderStatus.COMPLETED,
     OrderStatus.DELIVERED,
     OrderStatus.CANCELED,
 ]
@@ -159,7 +162,7 @@ class ManagerService:
                 for o in orders
             ),
             "delivered_orders": sum(
-                o.status == OrderStatus.DELIVERED
+                o.status in DELIVERED_STATUSES
                 for o in orders
             ),
         }

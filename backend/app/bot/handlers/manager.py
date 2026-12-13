@@ -20,7 +20,7 @@ from app.bot.keyboards.main_menu import manager_main_menu
 from app.bot.states.manager import ManagerOrderState, ManagerDeliveryConfirmationState
 from app.bot.utils.store_formatter import format_store_name
 from app.database.session import SessionLocal
-from app.models.order import Order, OrderPriority, OrderSize, OrderStatus
+from app.models.order import DELIVERED_STATUSES, Order, OrderPriority, OrderSize, OrderStatus
 from app.models.store import StoreNetwork
 from app.models.user import CourierAvailability
 from app.schemas.order import ManagerOrderCreate
@@ -491,6 +491,9 @@ _STATUS_LABELS = {
     "ACCEPTED":            "Прийнято",
     "PICKED_UP":           "Забрано",
     "DELIVERING":          "В дорозі",
+    "AWAITING_CONFIRMATION": "Чекає підтвердження магазину",
+    "DELIVERY_PROBLEM":    "Проблема з доставкою",
+    "COMPLETED":           "Доставлено",
     "DELIVERED":           "Доставлено",
     "CANCELED":            "Скасовано",
 }
@@ -500,6 +503,9 @@ _STATUS_EMOJI = {
     "ACCEPTED":            "🟢",
     "PICKED_UP":           "🟠",
     "DELIVERING":          "🔵",
+    "AWAITING_CONFIRMATION": "⏳",
+    "DELIVERY_PROBLEM":    "⚠️",
+    "COMPLETED":           "✅",
     "DELIVERED":           "✅",
     "CANCELED":            "❌",
 }
@@ -813,6 +819,8 @@ _MANAGER_ACTIVE_STATUSES = [
     OrderStatus.ACCEPTED,
     OrderStatus.PICKED_UP,
     OrderStatus.DELIVERING,
+    OrderStatus.AWAITING_CONFIRMATION,
+    OrderStatus.DELIVERY_PROBLEM,
 ]
 
 
@@ -859,7 +867,7 @@ def _calculate_manager_statistics(orders: list) -> dict:
     """
     total = len(orders)
     active = sum(1 for o in orders if o.status in _MANAGER_ACTIVE_STATUSES)
-    delivered = sum(1 for o in orders if o.status == OrderStatus.DELIVERED)
+    delivered = sum(1 for o in orders if o.status in DELIVERED_STATUSES)
     canceled = sum(1 for o in orders if o.status == OrderStatus.CANCELED)
     
     return {
@@ -1304,7 +1312,7 @@ def _build_incoming_deliveries_keyboard(
     buttons = []
     for order in visible_orders:
         from_store = format_store_name(order.from_store) if order.from_store else "—"
-        status_icon = "✅" if order.status == OrderStatus.DELIVERED else "📦"
+        status_icon = "✅" if order.status in DELIVERED_STATUSES else "📦"
         buttons.append(
             [
                 InlineKeyboardButton(

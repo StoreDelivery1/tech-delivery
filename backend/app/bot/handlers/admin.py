@@ -29,7 +29,7 @@ from app.models.user import (
     UserRole,
     UserStatus,
 )
-from app.models.order import Order, OrderStatus, OrderPriority
+from app.models.order import DELIVERED_STATUSES, FINISHED_STATUSES, Order, OrderStatus, OrderPriority
 from app.schemas.user import UserCreate
 from app.services.store_service import StoreService
 from app.services.user_service import UserService
@@ -440,7 +440,7 @@ async def admin_orders_handler(message: Message):
         # Count orders by status
         waiting_count = len([o for o in all_orders if o.status == OrderStatus.WAITING_FOR_COURIER])
         in_progress_count = len([o for o in all_orders if o.status in (OrderStatus.ACCEPTED, OrderStatus.PICKED_UP, OrderStatus.DELIVERING)])
-        delivered_count = len([o for o in all_orders if o.status == OrderStatus.DELIVERED])
+        delivered_count = len([o for o in all_orders if o.status in DELIVERED_STATUSES])
         canceled_count = len([o for o in all_orders if o.status == OrderStatus.CANCELED])
         
         await message.answer(
@@ -1883,7 +1883,7 @@ async def admin_stats_today(callback: CallbackQuery):
             o for o in today_orders 
             if o.status in (OrderStatus.ACCEPTED, OrderStatus.PICKED_UP, OrderStatus.DELIVERING)
         ])
-        delivered_count = len([o for o in today_orders if o.status == OrderStatus.DELIVERED])
+        delivered_count = len([o for o in today_orders if o.status in DELIVERED_STATUSES])
         canceled_count = len([o for o in today_orders if o.status == OrderStatus.CANCELED])
         
         # Get courier statistics
@@ -1972,7 +1972,7 @@ async def admin_stats_month(callback: CallbackQuery):
         
         # Count orders by status
         created_count = len(month_orders)
-        delivered_count = len([o for o in month_orders if o.status == OrderStatus.DELIVERED])
+        delivered_count = len([o for o in month_orders if o.status in DELIVERED_STATUSES])
         canceled_count = len([o for o in month_orders if o.status == OrderStatus.CANCELED])
         in_progress_count = len([
             o for o in month_orders 
@@ -1994,7 +1994,7 @@ async def admin_stats_month(callback: CallbackQuery):
         
         # Find best courier (most deliveries this month)
         best_courier = "—"
-        delivered_orders = [o for o in month_orders if o.status == OrderStatus.DELIVERED]
+        delivered_orders = [o for o in month_orders if o.status in DELIVERED_STATUSES]
         if delivered_orders:
             courier_delivery_counts = {}
             for order in delivered_orders:
@@ -2087,7 +2087,7 @@ async def admin_stats_all_time(callback: CallbackQuery):
         
         # Count orders by status
         created_count = len(all_orders)
-        delivered_count = len([o for o in all_orders if o.status == OrderStatus.DELIVERED])
+        delivered_count = len([o for o in all_orders if o.status in DELIVERED_STATUSES])
         canceled_count = len([o for o in all_orders if o.status == OrderStatus.CANCELED])
         
         # Find most active store (all time)
@@ -2105,7 +2105,7 @@ async def admin_stats_all_time(callback: CallbackQuery):
         
         # Find best courier (most deliveries all time)
         best_courier = "—"
-        delivered_orders = [o for o in all_orders if o.status == OrderStatus.DELIVERED]
+        delivered_orders = [o for o in all_orders if o.status in DELIVERED_STATUSES]
         if delivered_orders:
             courier_delivery_counts = {}
             for order in delivered_orders:
@@ -2363,6 +2363,9 @@ async def admin_order_detail(callback: CallbackQuery):
             OrderStatus.ACCEPTED: "✅ Прийнято",
             OrderStatus.PICKED_UP: "📦 Забрано",
             OrderStatus.DELIVERING: "🚚 Доставляється",
+            OrderStatus.AWAITING_CONFIRMATION: "⏳ Чекає підтвердження магазину",
+            OrderStatus.DELIVERY_PROBLEM: "⚠️ Проблема з доставкою",
+            OrderStatus.COMPLETED: "✅ Доставлено",
             OrderStatus.DELIVERED: "✅ Доставлено",
             OrderStatus.CANCELED: "❌ Скасовано",
         }
@@ -2695,7 +2698,7 @@ async def admin_orders_delivered(callback: CallbackQuery):
     try:
         # Get delivered orders, sorted newest first (by delivered_at or created_at)
         delivered_orders = db.query(Order).filter(
-            Order.status == OrderStatus.DELIVERED
+            Order.status.in_(DELIVERED_STATUSES)
         ).order_by(Order.created_at.desc()).all()
         
         if not delivered_orders:
@@ -2771,7 +2774,7 @@ async def admin_orders_delivered_page(callback: CallbackQuery):
         
         # Get delivered orders, sorted newest first
         delivered_orders = db.query(Order).filter(
-            Order.status == OrderStatus.DELIVERED
+            Order.status.in_(DELIVERED_STATUSES)
         ).order_by(Order.created_at.desc()).all()
         
         if not delivered_orders:
@@ -3211,6 +3214,9 @@ async def admin_search_query(message: Message, state: FSMContext):
                     OrderStatus.ACCEPTED: "✅",
                     OrderStatus.PICKED_UP: "📦",
                     OrderStatus.DELIVERING: "🚚",
+                    OrderStatus.AWAITING_CONFIRMATION: "⏳",
+                    OrderStatus.DELIVERY_PROBLEM: "⚠️",
+                    OrderStatus.COMPLETED: "✅",
                     OrderStatus.DELIVERED: "✅",
                     OrderStatus.CANCELED: "❌",
                 }
@@ -3253,7 +3259,7 @@ async def admin_orders_back(callback: CallbackQuery):
         # Count orders by status
         waiting_count = len([o for o in all_orders if o.status == OrderStatus.WAITING_FOR_COURIER])
         in_progress_count = len([o for o in all_orders if o.status in (OrderStatus.ACCEPTED, OrderStatus.PICKED_UP, OrderStatus.DELIVERING)])
-        delivered_count = len([o for o in all_orders if o.status == OrderStatus.DELIVERED])
+        delivered_count = len([o for o in all_orders if o.status in DELIVERED_STATUSES])
         canceled_count = len([o for o in all_orders if o.status == OrderStatus.CANCELED])
         
         await callback.message.edit_text(
@@ -3301,7 +3307,7 @@ async def manager_profile_delete(callback: CallbackQuery, state: FSMContext):
         # Check for delivery history (completed orders)
         completed_orders = db.query(Order).filter(
             Order.created_by == manager_id,
-            Order.status.in_([OrderStatus.DELIVERED, OrderStatus.CANCELED])
+            Order.status.in_(FINISHED_STATUSES)
         ).all()
         
         # Show error if any orders exist

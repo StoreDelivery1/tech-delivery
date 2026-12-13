@@ -32,6 +32,12 @@ class OrderStatus(str, enum.Enum):
     CANCELED = "CANCELED"
 
 
+# Delivered = confirmed by the store (COMPLETED) or the legacy DELIVERED status.
+DELIVERED_STATUSES = (OrderStatus.COMPLETED, OrderStatus.DELIVERED)
+# Finished for good: nothing more will happen to these orders.
+FINISHED_STATUSES = (OrderStatus.COMPLETED, OrderStatus.DELIVERED, OrderStatus.CANCELED)
+
+
 class Order(Base):
     __tablename__ = "orders"
 

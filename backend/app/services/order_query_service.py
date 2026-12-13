@@ -1,6 +1,6 @@
 from sqlalchemy.orm import Session
 
-from app.models.order import Order, OrderStatus
+from app.models.order import DELIVERED_STATUSES, FINISHED_STATUSES, Order, OrderStatus
 
 
 class OrderQueryService:
@@ -67,8 +67,7 @@ class OrderQueryService:
             db.query(Order)
             .filter(
                 Order.courier_id == courier_id,
-                Order.status != OrderStatus.DELIVERED,
-                Order.status != OrderStatus.CANCELED,
+                Order.status.notin_(FINISHED_STATUSES),
             )
             .order_by(Order.id.desc())
             .all()
@@ -84,7 +83,7 @@ class OrderQueryService:
             db.query(Order)
             .filter(
                 Order.courier_id == courier_id,
-                Order.status == OrderStatus.DELIVERED,
+                Order.status.in_(DELIVERED_STATUSES),
             )
             .order_by(Order.id.desc())
             .all()
