@@ -69,12 +69,13 @@ async def start_handler(
                     active, completed = ManagerService.get_my_created_orders(counts_db, user.id)
                     active_count = len(active)
                     all_count = active_count + len(completed)
+                    incoming_count = ManagerService.get_incoming_delivery_count(counts_db, user.id)
                 except Exception as exc:
                     logger.warning(
                         "Could not load manager menu order counts (%s)",
                         type(exc).__name__,
                     )
-                    active_count = all_count = 0
+                    active_count = all_count = incoming_count = 0
                 finally:
                     if counts_db is not None:
                         counts_db.close()
@@ -91,6 +92,7 @@ async def start_handler(
                 reply_markup = manager_main_menu(
                     active_count=active_count,
                     all_count=all_count,
+                    incoming_count=incoming_count,
                 )
         elif user.role == UserRole.COURIER:
             response_text = (

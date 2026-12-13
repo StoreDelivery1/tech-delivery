@@ -100,6 +100,28 @@ class TestStartAccess(unittest.TestCase):
         self.assertEqual(len(message.answers), 1)
         self.assertTrue(any("Створити заявку" in button.text for row in message.reply_markups[0].keyboard for button in row))
 
+    def test_manager_menu_shows_incoming_delivery_count(self):
+        state = _FakeState()
+        message = _FakeMessage(user_id=24)
+        manager = User(
+            full_name="Seller",
+            role=UserRole.SELLER,
+            status=UserStatus.ACTIVE,
+            telegram_id=24,
+            store_id=1,
+        )
+
+        with patch("app.bot.handlers.start.SessionLocal", return_value=_FakeDb()):
+            with patch("app.bot.handlers.start.ActivationService.get_by_telegram", return_value=manager):
+                with patch("app.bot.handlers.start.ActivationService.update_last_login"):
+                    with patch("app.bot.handlers.start.StoreService.get_active_store"):
+                        with patch("app.bot.handlers.start.ManagerService.get_my_created_orders", return_value=([], [])):
+                            with patch("app.bot.handlers.start.ManagerService.get_incoming_delivery_count", return_value=3):
+                                asyncio.run(start_handler(message, state))
+
+        labels = [button.text for row in message.reply_markups[0].keyboard for button in row]
+        self.assertIn("📥 До нас їдуть (3)", labels)
+
     def test_courier_gets_courier_menu(self):
         state = _FakeState()
         message = _FakeMessage(user_id=24)
