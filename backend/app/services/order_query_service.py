@@ -1,6 +1,7 @@
 from sqlalchemy.orm import Session
 
 from app.models.order import Order, OrderStatus
+from app.core.excluded_stores import EXCLUDED_STORE_IDS
 
 
 class OrderQueryService:
@@ -22,6 +23,8 @@ class OrderQueryService:
             db.query(Order)
             .filter(
                 Order.status == OrderStatus.WAITING_FOR_COURIER,
+                ~Order.from_store_id.in_(tuple(sorted(EXCLUDED_STORE_IDS))),
+                ~Order.to_store_id.in_(tuple(sorted(EXCLUDED_STORE_IDS))),
             )
             .order_by(Order.created_at)
             .all()

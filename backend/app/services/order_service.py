@@ -5,6 +5,7 @@ from app.models.user import User
 from app.schemas.order import OrderCreate
 from app.services.order_number_service import OrderNumberService
 from app.services.order_status_service import OrderStatusService
+from app.core.excluded_stores import is_excluded_store_id
 
 
 class OrderService:
@@ -22,6 +23,11 @@ class OrderService:
         """Create a regular delivery with an explicit route for product orders."""
         if current_user.store_id is None:
             raise ValueError("Manager has no assigned store.")
+
+        if is_excluded_store_id(from_store_id):
+            raise ValueError("Excluded store cannot be used as a source.")
+        if is_excluded_store_id(to_store_id):
+            raise ValueError("Excluded store cannot be used as a destination.")
 
         if to_store_id != current_user.store_id:
             raise ValueError("Destination store must be the manager's assigned store.")
@@ -56,6 +62,11 @@ class OrderService:
             raise ValueError(
                 "Manager has no assigned store."
             )
+
+        if is_excluded_store_id(current_user.store_id):
+            raise ValueError("Excluded store cannot create new orders.")
+        if is_excluded_store_id(order.to_store_id):
+            raise ValueError("Excluded store cannot receive new orders.")
 
         new_order = Order(
             number=OrderNumberService.generate(db),

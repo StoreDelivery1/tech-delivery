@@ -30,7 +30,6 @@ class Settings:
         "",
     )
 
-
     GOOGLE_SPREADSHEET_ID: str = (
         os.getenv("GOOGLE_SPREADSHEET_ID")
         or os.getenv("GOOGLE_SHEETS_SPREADSHEET_ID", "")
@@ -52,5 +51,6 @@ class Settings:
     STAFF_SYNC_HOUR: int = int(os.getenv("STAFF_SYNC_HOUR", "9"))
     STAFF_SYNC_MINUTE: int = int(os.getenv("STAFF_SYNC_MINUTE", "0"))
     STAFF_SYNC_TIMEZONE: str = os.getenv("STAFF_SYNC_TIMEZONE", "Europe/Kyiv")
+
 
 settings = Settings()

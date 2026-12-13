@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 from app.models.user import STORE_MANAGEMENT_ROLES, User, UserRole
 from app.schemas.user import UserCreate, UserUpdate
 from app.services.activation_service import ActivationService
+from app.core.excluded_stores import is_excluded_store_id
 
 
 class UserService:
@@ -14,8 +15,11 @@ class UserService:
 
         if role in {UserRole.ADMIN, UserRole.COURIER}:
             data["store_id"] = None
-        elif role in STORE_MANAGEMENT_ROLES and data.get("store_id") is None:
-            raise ValueError("Manager must have a store_id")
+        elif role in STORE_MANAGEMENT_ROLES:
+            if data.get("store_id") is None:
+                raise ValueError("Manager must have a store_id")
+            if is_excluded_store_id(data["store_id"]):
+                raise ValueError("Excluded store cannot be assigned to a manager")
 
         return data
 
@@ -25,8 +29,12 @@ class UserService:
 
         if role in {UserRole.ADMIN, UserRole.COURIER}:
             data["store_id"] = None
-        elif role in STORE_MANAGEMENT_ROLES and data.get("store_id") is None and user.store_id is None:
-            raise ValueError("Manager must have a store_id")
+        elif role in STORE_MANAGEMENT_ROLES:
+            store_id = data.get("store_id", user.store_id)
+            if store_id is None:
+                raise ValueError("Manager must have a store_id")
+            if is_excluded_store_id(store_id):
+                raise ValueError("Excluded store cannot be assigned to a manager")
 
         for key, value in data.items():
             setattr(user, key, value)

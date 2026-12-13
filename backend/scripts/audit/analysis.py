@@ -11,13 +11,12 @@ print("=" * 70)
 print("\n1. USER ROLE DEFINITION IN CODE")
 print("-" * 70)
 print("class UserRole(str, enum.Enum):")
-print("    ADMIN = 'ADMIN'")
-print("    MANAGER = 'MANAGER'")
-print("    COURIER = 'COURIER'")
+for role in UserRole:
+    print(f"    {role.name} = '{role.value}'")
 
 print("\n2. DATABASE USERS BY ROLE")
 print("-" * 70)
-for role in [UserRole.COURIER, UserRole.MANAGER, UserRole.ADMIN]:
+for role in UserRole:
     users = db.query(User).filter(User.role == role).all()
     print(f"\n{role.name} users:")
     for u in users:
@@ -51,7 +50,7 @@ print("-" * 70)
 print("get_courier() will return None ONLY if:")
 print("  1. Telegram ID doesn't exist in database")
 print("  2. Telegram ID exists BUT user.role != UserRole.COURIER")
-print("     (i.e., the user is a MANAGER or ADMIN)")
+print("     (i.e., the user has a store-management role or is an ADMIN)")
 print("  3. Telegram ID is None/null")
 print("")
 print("This is CORRECT behavior - it prevents managers/admins from being")

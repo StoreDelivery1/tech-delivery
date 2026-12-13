@@ -36,6 +36,7 @@ class TestStaffSyncService(unittest.TestCase):
         Base.metadata.create_all(self.engine)
         self.db = Session(self.engine)
         self.store = Store(
+            id=1001,
             name="Test Store",
             address="Address",
             city="Lviv",
@@ -654,6 +655,65 @@ class TestStaffSyncService(unittest.TestCase):
         combined_output = " ".join(logs.output + report.errors)
         self.assertNotIn("Private Employee", combined_output)
         self.assertNotIn("123456", combined_output)
+
+    def test_excluded_store_employee_is_preserved_and_not_created(self):
+        excluded_store = Store(
+            id=28,
+            name="King Cross",
+            address="Address",
+            city="Lviv",
+            latitude=49.0,
+            longitude=24.0,
+            network=StoreNetwork.APPLE_ROOM,
+        )
+        employee = User(
+            telegram_id=123456,
+            full_name="Existing Employee",
+            username="existing",
+            role=UserRole.SELLER,
+            status=UserStatus.ACTIVE,
+            store_id=28,
+        )
+        self.db.add(excluded_store)
+        self.db.add(employee)
+        self.db.commit()
+
+        report = sync_staff_rows(
+            self.db,
+            [
+                HEADERS,
+                self.sheet_row(
+                    full_name="Should Not Apply",
+                    username="changed",
+                    store="King Cross",
+                    position="Кур'єр",
+                    dismissed="Так",
+                    telegram_id="123456",
+                ),
+            ],
+            dry_run=False,
+        )
+
+        self.db.refresh(employee)
+        self.assertEqual(report.skipped, 1)
+        self.assertEqual(report.created, 0)
+        self.assertEqual(employee.store_id, 28)
+        self.assertEqual(employee.role, UserRole.SELLER)
+        self.assertEqual(employee.status, UserStatus.ACTIVE)
+        self.assertEqual(employee.full_name, "Existing Employee")
+
+        second_report = sync_staff_rows(
+            self.db,
+            [
+                HEADERS,
+                self.sheet_row(store="King Cross", telegram_id="654321"),
+            ],
+            dry_run=False,
+        )
+        self.assertEqual(second_report.created, 0)
+        self.assertIsNone(
+            self.db.query(User).filter(User.telegram_id == 654321).first()
+        )
 
 
 if __name__ == "__main__":

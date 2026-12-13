@@ -3,6 +3,10 @@ from sqlalchemy.orm import Session
 
 from app.models.store import Store, StoreNetwork
 from app.schemas.store import StoreCreate
+from app.core.excluded_stores import (
+    EXCLUDED_STORE_IDS,
+    is_excluded_store_name,
+)
 
 
 class StoreService:
@@ -12,11 +16,17 @@ class StoreService:
         db: Session,
     ) -> list[Store]:
 
-        return (
+        stores = (
             db.query(Store)
+            .filter(~Store.id.in_(tuple(sorted(EXCLUDED_STORE_IDS))))
             .order_by(Store.id)
             .all()
         )
+        return [
+            store
+            for store in stores
+            if not is_excluded_store_name(store.name)
+        ]
 
     @staticmethod
     def get_store(
@@ -40,12 +50,18 @@ class StoreService:
         if isinstance(network, str):
             network = StoreNetwork(network)
 
-        return (
+        stores = (
             db.query(Store)
             .filter(Store.network == network)
+            .filter(~Store.id.in_(tuple(sorted(EXCLUDED_STORE_IDS))))
             .order_by(Store.id)
             .all()
         )
+        return [
+            store
+            for store in stores
+            if not is_excluded_store_name(store.name)
+        ]
 
     @staticmethod
     def search_stores(
@@ -64,9 +80,10 @@ class StoreService:
 
         like_query = f"%{normalized_query}%"
 
-        return (
+        stores = (
             db.query(Store)
             .filter(Store.network == network)
+            .filter(~Store.id.in_(tuple(sorted(EXCLUDED_STORE_IDS))))
             .filter(
                 or_(
                     Store.name.ilike(like_query),
@@ -77,6 +94,11 @@ class StoreService:
             .order_by(Store.id)
             .all()
         )
+        return [
+            store
+            for store in stores
+            if not is_excluded_store_name(store.name)
+        ]
 
     @staticmethod
     def create_store(

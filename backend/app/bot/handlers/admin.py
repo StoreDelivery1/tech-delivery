@@ -28,6 +28,7 @@ from app.models.user import (
 from app.models.order import Order, OrderStatus, OrderPriority
 from app.schemas.user import UserCreate
 from app.services.store_service import StoreService
+from app.core.excluded_stores import is_excluded_store_id
 from app.services.user_service import UserService
 from app.services.activation_service import ActivationService
 from app.bot.utils.store_formatter import format_store_name
@@ -889,6 +890,9 @@ async def admin_manager_select_store(callback: CallbackQuery, state: FSMContext)
     try:
         store_id = int(callback.data.split(":", 1)[1])
         store = StoreService.get_store(db, store_id)
+        if is_excluded_store_id(store.id):
+            await callback.answer("❌ Магазин недоступний", show_alert=True)
+            return
         data = await state.get_data()
         full_name = data.get("full_name")
         manager_id = data.get("manager_id")

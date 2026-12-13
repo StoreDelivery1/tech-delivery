@@ -8,7 +8,7 @@ from app.services.courier_service import CourierService
 
 db = SessionLocal()
 try:
-    manager = db.query(User).filter(User.role == UserRole.MANAGER).first()
+    manager = db.query(User).filter(User.role == UserRole.SELLER).first()
     print("manager-user", manager.id if manager else None)
 
     if manager is None:

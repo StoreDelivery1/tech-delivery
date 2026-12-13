@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.models.order import Order, OrderStatus
 from app.models.user import User, CourierAvailability
 from app.bot.utils.store_formatter import format_store_name
+from app.core.excluded_stores import EXCLUDED_STORE_IDS
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +64,8 @@ class DistributionService:
             .filter(
                 Order.status == OrderStatus.WAITING_FOR_COURIER,
                 Order.courier_id.is_(None),
+                ~Order.from_store_id.in_(tuple(sorted(EXCLUDED_STORE_IDS))),
+                ~Order.to_store_id.in_(tuple(sorted(EXCLUDED_STORE_IDS))),
             )
             .order_by(Order.created_at)
             .first()
@@ -80,6 +83,13 @@ class DistributionService:
         
         Returns True if distributed to at least one courier, False if no couriers available.
         """
+        if (
+            order.from_store_id in EXCLUDED_STORE_IDS
+            or order.to_store_id in EXCLUDED_STORE_IDS
+        ):
+            logger.warning("Refused to distribute order %s with an excluded Store", order.number)
+            return False
+
         couriers = DistributionService.get_available_couriers(db)
 
         if not couriers:

@@ -14,6 +14,11 @@ from app.models.store import Store
 from app.models.user import User, UserRole, UserStatus
 from app.services.activation_service import ActivationService
 from app.services.store_service import StoreService
+from app.core.excluded_stores import (
+    is_excluded_sheet_location,
+    is_excluded_store_id,
+    is_excluded_store_name,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -363,6 +368,18 @@ def sync_staff_rows(
                 stores,
                 row.store_name,
             )
+        if (
+            is_excluded_sheet_location(row.store_name)
+            or (store is not None and (
+                is_excluded_store_id(store.id)
+                or is_excluded_store_name(store.name)
+            ))
+        ):
+            message = f"{row_label}: excluded store {row.store_name!r}"
+            report.location_issues.append(message)
+            report.skipped += 1
+            logger.warning("Skipped excluded Store row %d", row.row_number)
+            continue
         if resolution == "non_store_courier_department":
             report.non_store_department_rows += 1
             logger.info(

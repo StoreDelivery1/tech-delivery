@@ -6,6 +6,7 @@ from app.models.order import Order, OrderStatus
 from app.models.user import User, UserRole, CourierAvailability
 from app.services.order_service import OrderService
 from app.services.order_status_service import OrderStatusService
+from app.core.excluded_stores import EXCLUDED_STORE_IDS
 
 
 class CourierService:
@@ -35,6 +36,8 @@ class CourierService:
             db.query(Order)
             .filter(
                 Order.status == OrderStatus.WAITING_FOR_COURIER,
+                ~Order.from_store_id.in_(tuple(sorted(EXCLUDED_STORE_IDS))),
+                ~Order.to_store_id.in_(tuple(sorted(EXCLUDED_STORE_IDS))),
             )
             .order_by(Order.created_at)
             .all()

@@ -38,6 +38,7 @@ class TestCourierAvailableOrders(unittest.TestCase):
 
     def _create_store(self, name: str) -> Store:
         store = Store(
+            id=1001 if name == "Requester Store" else 1002,
             name=name,
             address=f"{name} address",
             city="Lviv",

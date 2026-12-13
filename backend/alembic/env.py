@@ -21,7 +21,6 @@ load_dotenv(dotenv_path=BASE_DIR / ".env")
 
 def _get_database_url() -> str:
     database_url = os.getenv("DATABASE_URL", "").strip()
-
     if not database_url:
         raise RuntimeError(
             "DATABASE_URL is not set. Configure it in environment or backend/.env before running Alembic."

@@ -18,6 +18,7 @@ from app.services.notification_service import NotificationService
 from app.services.order_service import OrderService
 from app.services.order_status_service import OrderStatusService
 from app.services.store_service import StoreService
+from app.core.excluded_stores import is_excluded_store_id
 
 logger = logging.getLogger(__name__)
 router = Router()
@@ -101,6 +102,9 @@ async def select_product_source_store(callback: CallbackQuery, state: FSMContext
     db = SessionLocal()
     try:
         store = StoreService.get_store(db, store_id)
+        if is_excluded_store_id(store.id):
+            await callback.answer("❌ Магазин недоступний", show_alert=True)
+            return
         if not store.is_active:
             await callback.answer("❌ Магазин недоступний", show_alert=True)
             return

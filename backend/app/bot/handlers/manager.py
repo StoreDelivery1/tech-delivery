@@ -18,7 +18,7 @@ from app.bot.bot import bot
 from app.bot.filters.roles import ManagerFilter
 from app.bot.keyboards.main_menu import manager_main_menu
 from app.bot.states.manager import ManagerOrderState, ManagerDeliveryConfirmationState
-from app.bot.utils.store_formatter import format_store_name
+from app.bot.utils.store_formatter import display_store_name, format_store_name
 from app.database.session import SessionLocal
 from app.models.order import Order, OrderPriority, OrderSize, OrderStatus
 from app.models.store import StoreNetwork
@@ -30,6 +30,7 @@ from app.services.manager_service import ManagerService, _is_product_order
 from app.services.notification_service import NotificationService
 from app.services.order_status_service import OrderStatusService
 from app.services.store_service import StoreService
+from app.core.excluded_stores import is_excluded_store_id
 
 logger = logging.getLogger(__name__)
 router = Router()
@@ -271,6 +272,9 @@ async def select_store(callback: CallbackQuery, state: FSMContext):
     db = SessionLocal()
     try:
         store = StoreService.get_store(db, store_id)
+        if is_excluded_store_id(store.id):
+            await callback.answer("❌ Магазин недоступний", show_alert=True)
+            return
         await state.update_data(destination_store_id=store.id, destination_store_candidates=None)
         await state.set_state(ManagerOrderState.waiting_for_description)
         await callback.message.edit_text(f"✅ Обрано магазин\n\n{format_store_name(store)}")
@@ -1163,7 +1167,7 @@ def _build_profile_message(manager, store) -> str:
     status_label = "✅ Активний" if manager.status.value == "ACTIVE" else "❌ Неактивний"
     last_login = _fmt_last_login(manager.last_login_at)
     network_name = _get_store_network_name(store.network) if store else "—"
-    store_name = store.name if store else "—"
+    store_name = display_store_name(store)
     
     return (
         f"👤 <b>Профіль</b>\n\n"
@@ -1212,7 +1216,7 @@ def _build_store_info_message(store) -> str:
     
     return (
         f"🏪 <b>Мій магазин</b>\n\n"
-        f"<b>Назва:</b> {store.name}\n\n"
+        f"<b>Назва:</b> {display_store_name(store)}\n\n"
         f"<b>Мережа:</b> {network_name}\n\n"
         f"<b>Адреса:</b>\n{store.address}\n\n"
         f"<b>Місто:</b> {store.city}\n\n"

@@ -38,7 +38,7 @@ class TestBotRoleFilters(unittest.TestCase):
             role=UserRole.SELLER,
             status=UserStatus.ACTIVE,
             telegram_id=11,
-            store_id=1,
+            store_id=1001,
         )
 
         with patch("app.bot.filters.roles.SessionLocal", return_value=_FakeDb()):
@@ -241,7 +241,7 @@ class TestBotRoleFilters(unittest.TestCase):
             role=UserRole.SELLER,
             status=UserStatus.ACTIVE,
             telegram_id=15,
-            store_id=1,
+            store_id=1001,
         )
 
         with patch("app.bot.filters.roles.SessionLocal", return_value=_FakeDb()):

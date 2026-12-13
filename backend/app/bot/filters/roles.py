@@ -10,6 +10,7 @@ from aiogram.types import Message, CallbackQuery
 from app.database.session import SessionLocal
 from app.models.user import UserStatus
 from app.services.activation_service import ActivationService
+from app.core.excluded_stores import is_excluded_store_id
 
 
 INACTIVE_ACCOUNT_MESSAGE = (
@@ -79,6 +80,12 @@ class ManagerFilter(BaseFilter):
                 return False
             if manager.store_id is None:
                 await _notify_access_denied(update, MANAGER_STORE_REQUIRED_MESSAGE)
+                return False
+            if is_excluded_store_id(manager.store_id):
+                await _notify_access_denied(
+                    update,
+                    "Доступ до цього магазину виключено.",
+                )
                 return False
             return True
         finally:
