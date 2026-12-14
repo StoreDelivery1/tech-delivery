@@ -565,6 +565,70 @@ class NotificationService:
                 )
 
     @staticmethod
+    async def notify_batch_confirmation_request(db, bot: Bot, orders: list, courier) -> None:
+        """One message for several orders handed over to one store at once."""
+        if not orders:
+            return
+        if len(orders) == 1:
+            await NotificationService.notify_delivery_confirmation_request(db, bot, orders[0])
+            return
+
+        from app.models.user import STORE_STAFF_ROLES, User, UserStatus
+
+        store_id = orders[0].to_store_id
+        staff = (
+            db.query(User)
+            .filter(
+                User.store_id == store_id,
+                User.role.in_(STORE_STAFF_ROLES),
+                User.status == UserStatus.ACTIVE,
+                User.telegram_id.isnot(None),
+            )
+            .all()
+        )
+        if not staff:
+            return
+
+        lines = "\n".join(
+            f"• №{o.number} з {format_store_name(o.from_store) if o.from_store else '—'}"
+            for o in orders[:40]
+        )
+        more = f"\n…і ще {len(orders) - 40}" if len(orders) > 40 else ""
+        text = (
+            f"📦 <b>Доставка прибула: {len(orders)} замовлень</b>\n\n"
+            f"👤 Кур'єр: <b>{courier.full_name}</b>\n\n"
+            f"{lines}{more}\n\n"
+            f"🔔 <b>Перевірте товар і підтвердьте отримання.</b>"
+        )
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(
+                text=f"✅ Підтвердити все ({len(orders)})",
+                callback_data=f"confirm_batch:{courier.id}:{store_id}",
+            )],
+            [InlineKeyboardButton(
+                text="⚠️ Є проблема — показати окремо",
+                callback_data=f"confirm_split:{courier.id}:{store_id}",
+            )],
+        ])
+        for member in staff:
+            if member.telegram_id == courier.telegram_id:
+                continue
+            try:
+                await bot.send_message(
+                    chat_id=member.telegram_id,
+                    text=text,
+                    parse_mode=ParseMode.HTML,
+                    reply_markup=keyboard,
+                )
+            except Exception as exc:
+                logger.error(
+                    "Failed to send batch confirmation | staff_id=%s store_id=%s | %s",
+                    member.id,
+                    store_id,
+                    exc,
+                )
+
+    @staticmethod
     async def notify_delivery_confirmed(bot: Bot, order) -> None:
         """Notify courier that delivery was confirmed by destination store."""
         if order.courier is None or not order.courier.telegram_id:

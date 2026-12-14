@@ -477,6 +477,8 @@ async def admin_profile_handler(message: Message, state: FSMContext):
             UserRole.SELLER: "Продавець-консультант",
             UserRole.SENIOR_SELLER: "Старший продавець",
             UserRole.DEPUTY_SENIOR_SELLER: "Заступник старшого продавця",
+            UserRole.EXPERT: "Експерт",
+            UserRole.EXPERT_PLUS: "Експерт+",
             UserRole.COURIER: "🚴 Кур'єр",
         }
         role_text = role_map.get(admin.role, "—")
@@ -708,6 +710,8 @@ async def admin_profile_back(callback: CallbackQuery, state: FSMContext):
             UserRole.SELLER: "Продавець-консультант",
             UserRole.SENIOR_SELLER: "Старший продавець",
             UserRole.DEPUTY_SENIOR_SELLER: "Заступник старшого продавця",
+            UserRole.EXPERT: "Експерт",
+            UserRole.EXPERT_PLUS: "Експерт+",
             UserRole.COURIER: "🚴 Кур'єр",
         }
         role_text = role_map.get(admin.role, "—")

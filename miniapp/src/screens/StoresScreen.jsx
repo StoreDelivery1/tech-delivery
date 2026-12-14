@@ -16,7 +16,7 @@ export default function StoresScreen() {
     (acc[s.network] = acc[s.network] || []).push(s);
     return acc;
   }, {});
-  const titles = { APPLE_ROOM: "Appleroom", JABKO: "Ябко" };
+  const titles = { WAREHOUSE: "Склади", APPLE_ROOM: "Appleroom", JABKO: "Ябко" };
 
   return (
     <section>

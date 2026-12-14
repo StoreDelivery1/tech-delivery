@@ -241,6 +241,11 @@ def role_for_position(position: str) -> UserRole | None:
         "заступник старшого-продавця",
     }:
         return UserRole.DEPUTY_SENIOR_SELLER
+    compact_position = normalized_position.replace(" ", "")
+    if compact_position in {"експерт+", "експертплюс", "expert+", "expertplus"}:
+        return UserRole.EXPERT_PLUS
+    if compact_position in {"експерт", "expert"}:
+        return UserRole.EXPERT
     return None
 
 

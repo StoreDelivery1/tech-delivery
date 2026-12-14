@@ -71,7 +71,13 @@ class TestManagerRoleAccess(unittest.TestCase):
     def test_all_store_roles_have_store_management_api_access(self):
         self.assertEqual(
             STORE_MANAGEMENT_ROLES,
-            (UserRole.SELLER, UserRole.SENIOR_SELLER, UserRole.DEPUTY_SENIOR_SELLER),
+            (
+                UserRole.SELLER,
+                UserRole.SENIOR_SELLER,
+                UserRole.DEPUTY_SENIOR_SELLER,
+                UserRole.EXPERT,
+                UserRole.EXPERT_PLUS,
+            ),
         )
         with Session(self.engine) as db:
             for role in STORE_MANAGEMENT_ROLES:

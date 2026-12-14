@@ -73,6 +73,11 @@ class TestStaffSyncService(unittest.TestCase):
         self.assertEqual(role_for_position("КУР’ЄР"), UserRole.COURIER)
         self.assertEqual(role_for_position("СТАРШИЙ  продавець"), UserRole.SENIOR_SELLER)
         self.assertEqual(role_for_position("Заступник старшого-продавця"), UserRole.DEPUTY_SENIOR_SELLER)
+        self.assertEqual(role_for_position("Експерт"), UserRole.EXPERT)
+        self.assertEqual(role_for_position(" ЕКСПЕРТ "), UserRole.EXPERT)
+        self.assertEqual(role_for_position("Експерт+"), UserRole.EXPERT_PLUS)
+        self.assertEqual(role_for_position("Експерт +"), UserRole.EXPERT_PLUS)
+        self.assertEqual(role_for_position("експерт плюс"), UserRole.EXPERT_PLUS)
         self.assertIsNone(role_for_position("Менеджер"))
         self.assertIsNone(role_for_position("Невідома посада"))
 

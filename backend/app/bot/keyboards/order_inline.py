@@ -88,8 +88,26 @@ def delivered_keyboard(
                     callback_data=f"leave:{order_id}",
                 )
             ],
+            [
+                InlineKeyboardButton(
+                    text="❌ Відмовитися від замовлення",
+                    callback_data=f"decline:{order_id}",
+                )
+            ],
         ]
     )
+
+
+def batch_pickup_keyboard(store_id: int, count: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text=f"📦 Забрав усі ({count})", callback_data=f"pickup_all:{store_id}")
+    ]])
+
+
+def batch_handover_keyboard(store_id: int, count: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text=f"📍 Передав усі ({count})", callback_data=f"deliver_all:{store_id}")
+    ]])
 
 
 def confirm_decline_order_keyboard(order_id: int) -> InlineKeyboardMarkup:

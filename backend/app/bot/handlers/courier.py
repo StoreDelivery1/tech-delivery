@@ -2,6 +2,7 @@ import logging
 from datetime import datetime, timedelta, date
 
 from aiogram import F, Router
+from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from app.bot.bot import bot
@@ -20,7 +21,7 @@ from app.bot.keyboards.order_inline import (
     picked_up_keyboard,
 )
 from app.bot.utils.order_formatter import format_order
-from app.bot.utils.store_formatter import format_store_name
+from app.bot.utils.store_formatter import display_store_name, format_store_name
 from app.bot.utils.time_format import format_kyiv_time
 from app.database.session import SessionLocal
 from app.models.order import Order, OrderStatus
@@ -84,19 +85,8 @@ async def my_orders_handler(message: Message):
             await message.answer("📭 У вас немає активних замовлень.")
             return
 
-        for order in my_orders:
-            keyboard = None
-            if order.status == OrderStatus.ACCEPTED:
-                keyboard = picked_up_keyboard(order.id)
-            elif order.status == OrderStatus.PICKED_UP:
-                keyboard = delivering_keyboard(order.id)
-            elif order.status == OrderStatus.DELIVERING:
-                keyboard = delivered_keyboard(order.id)
-
-            await message.answer(
-                format_order(order),
-                reply_markup=keyboard,
-            )
+        text, markup = _orders_panel(my_orders)
+        await message.answer(text, reply_markup=markup)
 
     except ValueError as e:
         await message.answer(f"❌ {str(e)}")
@@ -135,8 +125,8 @@ async def accept_order_callback(callback: CallbackQuery):
         db.commit()
 
         await callback.message.edit_text(
-            "✅ Замовлення успішно прийнято.",
-            reply_markup=None,
+            f"✅ Замовлення прийнято.\n\n{format_order(order)}",
+            reply_markup=picked_up_keyboard(order.id),
         )
         await callback.answer()
 
@@ -244,12 +234,7 @@ async def pickup_order_callback(callback: CallbackQuery):
             callback.from_user.id,
         )
 
-        order = CourierService.change_status(
-            db=db,
-            order_id=order_id,
-            courier_id=courier.id,
-            new_status=OrderStatus.PICKED_UP,
-        )
+        order = CourierService.pick_up_and_go(db, order_id, courier.id)
 
         logger.info(
             "Order picked up | order_id=%s order_number=%s courier_id=%s order_status=%s order.creator=%s",
@@ -263,7 +248,10 @@ async def pickup_order_callback(callback: CallbackQuery):
         db.add(order)
         db.commit()
 
-        await callback.message.edit_text("✅ Статус оновлено.", reply_markup=None)
+        await callback.message.edit_text(
+            f"🚚 Товар забрано — в дорозі.\n\n{format_order(order)}",
+            reply_markup=delivered_keyboard(order.id),
+        )
         await callback.answer()
 
     except (ValueError, TypeError) as e:
@@ -341,11 +329,7 @@ async def decline_order_cancel_callback(callback: CallbackQuery):
         order_id = int(callback.data.split(":", 1)[1])
         courier = ActivationService.get_courier(db, callback.from_user.id)
         order = CourierService.get_declineable_order(db, order_id, courier.id)
-        keyboard = (
-            picked_up_keyboard(order.id)
-            if order.status == OrderStatus.ACCEPTED
-            else delivering_keyboard(order.id)
-        )
+        keyboard = _keyboard_for_active_order(order)
         await callback.message.edit_text(
             format_order(order),
             reply_markup=keyboard,
@@ -388,7 +372,10 @@ async def delivering_order_callback(callback: CallbackQuery):
         db.add(order)
         db.commit()
 
-        await callback.message.edit_text("✅ Статус оновлено.", reply_markup=None)
+        await callback.message.edit_text(
+            f"🚚 В дорозі.\n\n{format_order(order)}",
+            reply_markup=delivered_keyboard(order.id),
+        )
         await callback.answer()
 
     except (ValueError, TypeError) as e:
@@ -409,12 +396,7 @@ async def delivered_order_callback(callback: CallbackQuery):
             callback.from_user.id,
         )
 
-        order = CourierService.change_status(
-            db=db,
-            order_id=order_id,
-            courier_id=courier.id,
-            new_status=OrderStatus.AWAITING_CONFIRMATION,
-        )
+        order = CourierService.hand_over(db, order_id, courier.id)
 
         logger.info(
             "Order marked as awaiting confirmation | order_id=%s order_number=%s courier_id=%s order_status=%s",
@@ -423,9 +405,6 @@ async def delivered_order_callback(callback: CallbackQuery):
             courier.id,
             order.status,
         )
-
-        # Notify courier that goods were transferred
-        await NotificationService.notify_courier_goods_transferred(bot, order)
 
         # Notify all destination store managers to confirm delivery
         await NotificationService.notify_delivery_confirmation_request(db, bot, order)
@@ -438,7 +417,10 @@ async def delivered_order_callback(callback: CallbackQuery):
         if courier_updated:
             await DistributionService.distribute_next_waiting_order(bot, db, courier_updated)
 
-        await callback.message.edit_text("📍 Передано магазину.", reply_markup=None)
+        await callback.message.edit_text(
+            f"📍 Передано магазину — чекаємо підтвердження.\n\n№{order.number} → {format_store_name(order.to_store)}",
+            reply_markup=None,
+        )
         await callback.answer()
 
     except (ValueError, TypeError) as e:
@@ -450,9 +432,7 @@ async def delivered_order_callback(callback: CallbackQuery):
 def _keyboard_for_active_order(order):
     if order.status == OrderStatus.ACCEPTED:
         return picked_up_keyboard(order.id)
-    if order.status == OrderStatus.PICKED_UP:
-        return delivering_keyboard(order.id)
-    if order.status == OrderStatus.DELIVERING:
+    if order.status in (OrderStatus.PICKED_UP, OrderStatus.DELIVERING):
         return delivered_keyboard(order.id)
     return None
 
@@ -575,6 +555,353 @@ async def leave_order_cancel_callback(callback: CallbackQuery):
         await callback.answer("Скасовано.")
     except (ValueError, TypeError) as e:
         await callback.answer(f"❌ {str(e)}", show_alert=True)
+    finally:
+        db.close()
+
+
+@router.callback_query(F.data.startswith("pickup_all:"), CourierFilter())
+async def pickup_all_callback(callback: CallbackQuery):
+    db = SessionLocal()
+    try:
+        store_id = int(callback.data.split(":", 1)[1])
+        courier = ActivationService.get_courier(db, callback.from_user.id)
+        done = []
+        for order in CourierService.orders_to_pick_up(db, courier.id, store_id):
+            try:
+                order = CourierService.pick_up_and_go(db, order.id, courier.id)
+            except ValueError as exc:
+                logger.warning("Batch pickup skipped | order_id=%s | %s", order.id, exc)
+                continue
+            await NotificationService.notify_order_picked_up(bot, order)
+            done.append(order)
+        if not done:
+            await callback.answer("Немає замовлень, які треба забрати тут.", show_alert=True)
+            return
+        lines = "\n".join(f"• №{o.number} → {format_store_name(o.to_store)}" for o in done)
+        await callback.message.edit_text(
+            f"🚚 Забрано замовлень: {len(done)} — усі в дорозі.\n\n{lines}\n\n"
+            "Щоб передати, відкрийте «📋 Мої замовлення».",
+            reply_markup=None,
+        )
+        await callback.answer()
+    except (ValueError, TypeError) as e:
+        await callback.answer(f"❌ {e}", show_alert=True)
+    finally:
+        db.close()
+
+
+@router.callback_query(F.data.startswith("deliver_all:"), CourierFilter())
+async def deliver_all_callback(callback: CallbackQuery):
+    db = SessionLocal()
+    try:
+        store_id = int(callback.data.split(":", 1)[1])
+        courier = ActivationService.get_courier(db, callback.from_user.id)
+        done = []
+        for order in CourierService.orders_to_hand_over(db, courier.id, store_id):
+            try:
+                order = CourierService.hand_over(db, order.id, courier.id)
+            except ValueError as exc:
+                logger.warning("Batch hand-over skipped | order_id=%s | %s", order.id, exc)
+                continue
+            done.append(order)
+        if not done:
+            await callback.answer("Немає замовлень для цього магазину.", show_alert=True)
+            return
+        await NotificationService.notify_batch_confirmation_request(db, bot, done, courier)
+        await callback.message.edit_text(
+            f"📍 Передано в {format_store_name(done[0].to_store)} замовлень: {len(done)}.\n"
+            "Чекаємо підтвердження від магазину.",
+            reply_markup=None,
+        )
+        await callback.answer()
+        courier_updated = db.get(User, courier.id)
+        if courier_updated:
+            await DistributionService.distribute_next_waiting_order(bot, db, courier_updated)
+    except (ValueError, TypeError) as e:
+        await callback.answer(f"❌ {e}", show_alert=True)
+    finally:
+        db.close()
+
+
+# ── One panel for all active orders ───────────────────────────────────────
+
+PANEL_MAX_ORDERS = 40
+
+
+def _short_store(store) -> str:
+    return display_store_name(store) if store is not None else "—"
+
+
+def _orders_panel(orders: list) -> tuple[str, InlineKeyboardMarkup | None]:
+    if not orders:
+        return "📭 У вас немає активних замовлень.", None
+
+    to_pick = sorted(
+        (o for o in orders if o.status == OrderStatus.ACCEPTED),
+        key=lambda o: (_short_store(o.from_store).casefold(), o.id),
+    )
+    to_hand = sorted(
+        (o for o in orders if o.status in (OrderStatus.PICKED_UP, OrderStatus.DELIVERING)),
+        key=lambda o: (_short_store(o.to_store).casefold(), o.id),
+    )
+    rows = []
+    for order in to_pick[:PANEL_MAX_ORDERS]:
+        rows.append([InlineKeyboardButton(
+            text=f"📦 Забрав · №{_short_number(order)} {_short_store(order.from_store)} → {_short_store(order.to_store)}",
+            callback_data=f"pn:pick:{order.id}",
+        )])
+    for order in to_hand[: max(0, PANEL_MAX_ORDERS - len(rows))]:
+        rows.append([InlineKeyboardButton(
+            text=f"📍 Передав · №{_short_number(order)} → {_short_store(order.to_store)}",
+            callback_data=f"pn:hand:{order.id}",
+        )])
+
+    bulk = []
+    if len(to_pick) >= 2:
+        bulk.append(InlineKeyboardButton(text="☑ Забрати кілька…", callback_data="cl:p:open"))
+    if len(to_hand) >= 2:
+        bulk.append(InlineKeyboardButton(text="☑ Передати кілька…", callback_data="cl:h:open"))
+    if bulk:
+        rows.append(bulk)
+    rows.append([
+        InlineKeyboardButton(text="📄 Картки: відмова, склад", callback_data="cl:cards"),
+        InlineKeyboardButton(text="🔄 Оновити", callback_data="pn:refresh"),
+    ])
+
+    text = (
+        f"📋 Мої замовлення ({len(orders)})\n"
+        f"• забрати: {len(to_pick)}\n"
+        f"• в дорозі: {len(to_hand)}\n\n"
+        "Натисніть дію біля замовлення — панель оновиться сама."
+    )
+    hidden = len(to_pick) + len(to_hand) - min(len(to_pick) + len(to_hand), PANEL_MAX_ORDERS)
+    if hidden > 0:
+        text += f"\n(Ще {hidden} замовлень — скористайтеся «☑ … кілька».)"
+    return text, InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+@router.callback_query(F.data.startswith("pn:"), CourierFilter())
+async def orders_panel_callback(callback: CallbackQuery):
+    parts = callback.data.split(":")
+    action = parts[1]
+    db = SessionLocal()
+    try:
+        courier = ActivationService.get_courier(db, callback.from_user.id)
+        note = None
+        try:
+            if action == "pick":
+                order = CourierService.pick_up_and_go(db, int(parts[2]), courier.id)
+                await NotificationService.notify_order_picked_up(bot, order)
+                note = f"🚚 №{_short_number(order)} забрано — в дорозі"
+            elif action == "hand":
+                order = CourierService.hand_over(db, int(parts[2]), courier.id)
+                await NotificationService.notify_delivery_confirmation_request(db, bot, order)
+                note = f"📍 №{_short_number(order)} передано — чекаємо підтвердження"
+        except ValueError as exc:
+            note = f"❌ {exc}"
+
+        text, markup = _orders_panel(CourierService.get_orders(db, courier.id))
+        try:
+            await callback.message.edit_text(text, reply_markup=markup)
+        except Exception as exc:
+            if "message is not modified" not in str(exc):
+                raise
+        await callback.answer(note or "Оновлено")
+
+        if action == "hand":
+            courier_updated = db.get(User, courier.id)
+            if courier_updated:
+                await DistributionService.distribute_next_waiting_order(bot, db, courier_updated)
+    finally:
+        db.close()
+
+
+# ── Checklist: pick up / hand over several orders at once ─────────────────
+
+SHOW_CARDS_LIMIT = 5
+_CHECKLIST = {
+    "p": {
+        "statuses": (OrderStatus.ACCEPTED,),
+        "title": "📦 Що ви забрали? Відмітьте замовлення:",
+        "go": "✅ Забрав відмічені",
+        "store_attr": "from_store",
+        "other_attr": "to_store",
+        "arrow": "→",
+    },
+    "h": {
+        "statuses": (OrderStatus.PICKED_UP, OrderStatus.DELIVERING),
+        "title": "📍 Що ви передали? Відмітьте замовлення:",
+        "go": "✅ Передав відмічені",
+        "store_attr": "to_store",
+        "other_attr": "from_store",
+        "arrow": "з",
+    },
+}
+
+
+def _short_number(order) -> str:
+    return order.number.split("-")[-1].lstrip("0") or order.number
+
+
+def _checklist_orders(db, courier_id: int, mode: str) -> list:
+    orders = [o for o in CourierService.get_orders(db, courier_id) if o.status in _CHECKLIST[mode]["statuses"]]
+    attr = _CHECKLIST[mode]["store_attr"]
+    return sorted(orders, key=lambda o: (format_store_name(getattr(o, attr)).casefold(), o.id))
+
+
+def _checklist_markup(orders: list, selected: set[int], mode: str) -> InlineKeyboardMarkup:
+    cfg = _CHECKLIST[mode]
+    rows = []
+    current_store = None
+    for order in orders:
+        store = getattr(order, cfg["store_attr"])
+        if store is not None and store.id != current_store:
+            current_store = store.id
+            group = [o for o in orders if getattr(o, cfg["store_attr"]) is not None and getattr(o, cfg["store_attr"]).id == store.id]
+            all_on = all(o.id in selected for o in group)
+            rows.append([InlineKeyboardButton(
+                text=f"{'☑' if all_on else '🏪'} {format_store_name(store)} — {'зняти' if all_on else 'усі'} ({len(group)})",
+                callback_data=f"cl:{mode}:s:{store.id}",
+            )])
+        other = getattr(order, cfg["other_attr"])
+        mark = "☑" if order.id in selected else "☐"
+        rows.append([InlineKeyboardButton(
+            text=f"{mark} №{_short_number(order)} {cfg['arrow']} {format_store_name(other)}",
+            callback_data=f"cl:{mode}:o:{order.id}",
+        )])
+    rows.append([
+        InlineKeyboardButton(text=f"{cfg['go']} ({len(selected)})", callback_data=f"cl:{mode}:go"),
+    ])
+    rows.append([InlineKeyboardButton(text="↩️ Закрити", callback_data=f"cl:{mode}:x")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+async def _show_checklist(callback: CallbackQuery, state: FSMContext, db, courier, mode: str, selected: set[int], edit: bool):
+    orders = _checklist_orders(db, courier.id, mode)
+    if not orders:
+        await state.update_data(**{f"cl_{mode}": []})
+        await callback.message.edit_text("📭 Таких замовлень зараз немає.", reply_markup=None)
+        return
+    valid = {o.id for o in orders}
+    selected = selected & valid
+    await state.update_data(**{f"cl_{mode}": sorted(selected)})
+    text = f"{_CHECKLIST[mode]['title']}\nВідмічено: {len(selected)} з {len(orders)}"
+    markup = _checklist_markup(orders, selected, mode)
+    if edit:
+        await callback.message.edit_text(text, reply_markup=markup)
+    else:
+        await callback.message.answer(text, reply_markup=markup)
+
+
+@router.callback_query(F.data == "cl:cards", CourierFilter())
+async def checklist_show_cards(callback: CallbackQuery):
+    db = SessionLocal()
+    try:
+        courier = ActivationService.get_courier(db, callback.from_user.id)
+        for order in CourierService.get_orders(db, courier.id):
+            await callback.message.answer(format_order(order), reply_markup=_keyboard_for_active_order(order))
+        await callback.answer()
+    finally:
+        db.close()
+
+
+@router.callback_query(F.data.regexp(r"^cl:[ph]:"), CourierFilter())
+async def checklist_callback(callback: CallbackQuery, state: FSMContext):
+    _, mode, action, *rest = callback.data.split(":")
+    db = SessionLocal()
+    try:
+        courier = ActivationService.get_courier(db, callback.from_user.id)
+        data = await state.get_data()
+        selected = set(data.get(f"cl_{mode}") or [])
+
+        if action == "open":
+            await _show_checklist(callback, state, db, courier, mode, set(), edit=False)
+            await callback.answer()
+            return
+        if action == "x":
+            await state.update_data(**{f"cl_{mode}": []})
+            await callback.message.edit_text("Список закрито.", reply_markup=None)
+            await callback.answer()
+            return
+        if action == "o":
+            order_id = int(rest[0])
+            selected ^= {order_id}
+            await _show_checklist(callback, state, db, courier, mode, selected, edit=True)
+            await callback.answer()
+            return
+        if action == "s":
+            store_id = int(rest[0])
+            attr = _CHECKLIST[mode]["store_attr"]
+            group = {
+                o.id for o in _checklist_orders(db, courier.id, mode)
+                if getattr(o, attr) is not None and getattr(o, attr).id == store_id
+            }
+            selected = selected - group if group <= selected else selected | group
+            await _show_checklist(callback, state, db, courier, mode, selected, edit=True)
+            await callback.answer()
+            return
+        if action != "go":
+            await callback.answer()
+            return
+
+        if not selected:
+            await callback.answer("Спершу відмітьте хоча б одне замовлення.", show_alert=True)
+            return
+
+        done = []
+        for order_id in sorted(selected):
+            try:
+                if mode == "p":
+                    order = CourierService.pick_up_and_go(db, order_id, courier.id)
+                    await NotificationService.notify_order_picked_up(bot, order)
+                else:
+                    order = CourierService.hand_over(db, order_id, courier.id)
+                done.append(order)
+            except ValueError as exc:
+                logger.warning("Checklist action skipped | mode=%s order_id=%s | %s", mode, order_id, exc)
+        await state.update_data(**{f"cl_{mode}": []})
+
+        if not done:
+            await callback.message.edit_text("Ці замовлення вже оновлено раніше.", reply_markup=None)
+            await callback.answer()
+            return
+
+        if mode == "h":
+            by_store: dict[int, list] = {}
+            for order in done:
+                by_store.setdefault(order.to_store_id, []).append(order)
+            for orders in by_store.values():
+                await NotificationService.notify_batch_confirmation_request(db, bot, orders, courier)
+            lines = "\n".join(
+                f"• {format_store_name(orders[0].to_store)}: {len(orders)}" for orders in by_store.values()
+            )
+            text = f"📍 Передано замовлень: {len(done)} — чекаємо підтвердження магазинів.\n\n{lines}"
+        else:
+            text = f"🚚 Забрано замовлень: {len(done)} — усі в дорозі."
+
+        remaining = _checklist_orders(db, courier.id, mode)
+        if remaining:
+            text += f"\n\nЩе не {'забрано' if mode == 'p' else 'передано'}: {len(remaining)}."
+        next_rows = []
+        if mode == "p":
+            next_rows.append([InlineKeyboardButton(text="📍 Передати…", callback_data="cl:h:open")])
+        if remaining:
+            next_rows.append([InlineKeyboardButton(
+                text=f"{'📦 Забрати' if mode == 'p' else '📍 Передати'} решту… ({len(remaining)})",
+                callback_data=f"cl:{mode}:open",
+            )])
+        await callback.message.edit_text(
+            text,
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=next_rows) if next_rows else None,
+        )
+        await callback.answer()
+
+        if mode == "h":
+            courier_updated = db.get(User, courier.id)
+            if courier_updated:
+                await DistributionService.distribute_next_waiting_order(bot, db, courier_updated)
+    except (ValueError, TypeError) as e:
+        await callback.answer(f"❌ {e}", show_alert=True)
     finally:
         db.close()
 

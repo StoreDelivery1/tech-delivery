@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.bot.utils.store_formatter import format_store_name
+from app.bot.utils.store_formatter import format_store_name, is_warehouse
 from app.models.order import Order, OrderPriority, OrderSize, OrderStatus
 from app.models.store import Store
 from app.models.user import (
@@ -28,7 +28,7 @@ class AdminPanelService:
                 "id": store.id,
                 "name": store.name,
                 "display_name": format_store_name(store),
-                "network": store.network.value,
+                "network": "WAREHOUSE" if is_warehouse(store) else store.network.value,
             }
             for store in StoreService.get_stores(db)
         ]

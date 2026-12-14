@@ -13,18 +13,24 @@ class UserRole(str, enum.Enum):
     SELLER = "SELLER"
     SENIOR_SELLER = "SENIOR_SELLER"
     DEPUTY_SENIOR_SELLER = "DEPUTY_SENIOR_SELLER"
+    EXPERT = "EXPERT"
+    EXPERT_PLUS = "EXPERT_PLUS"
 
 
 STORE_MANAGEMENT_ROLES = (
     UserRole.SELLER,
     UserRole.SENIOR_SELLER,
     UserRole.DEPUTY_SENIOR_SELLER,
+    UserRole.EXPERT,
+    UserRole.EXPERT_PLUS,
 )
 STORE_STAFF_ROLES = STORE_MANAGEMENT_ROLES
 STORE_ROLE_LABELS = {
     UserRole.SELLER: "Продавець-консультант",
     UserRole.SENIOR_SELLER: "Старший продавець",
     UserRole.DEPUTY_SENIOR_SELLER: "Заступник старшого продавця",
+    UserRole.EXPERT: "Експерт",
+    UserRole.EXPERT_PLUS: "Експерт+",
 }
 
 

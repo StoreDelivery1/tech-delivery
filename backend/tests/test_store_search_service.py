@@ -98,7 +98,8 @@ class TestStoreSearch(unittest.TestCase):
 
     def test_button_label_adds_address_for_duplicates(self):
         stores = [self.db.get(Store, 8), self.db.get(Store, 20), self.db.get(Store, 29)]
-        self.assertEqual(StoreSearchService.button_label(stores[2], stores), "🍏 Appleroom — ЛГО")
+        self.assertEqual(StoreSearchService.button_label(stores[2], stores), "🏬 ЛГО")
+        self.assertIn("Appleroom", StoreSearchService.button_label(stores[0], stores))
 
 
 if __name__ == "__main__":

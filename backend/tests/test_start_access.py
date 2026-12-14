@@ -122,6 +122,28 @@ class TestStartAccess(unittest.TestCase):
         labels = [button.text for row in message.reply_markups[0].keyboard for button in row]
         self.assertIn("📥 До нас їдуть (3)", labels)
 
+    def test_expert_plus_gets_store_menu(self):
+        state = _FakeState()
+        message = _FakeMessage(user_id=25)
+        expert = User(
+            full_name="Expert",
+            role=UserRole.EXPERT_PLUS,
+            status=UserStatus.ACTIVE,
+            telegram_id=25,
+            store_id=1,
+        )
+
+        with patch("app.bot.handlers.start.SessionLocal", return_value=_FakeDb()):
+            with patch("app.bot.handlers.start.ActivationService.get_by_telegram", return_value=expert):
+                with patch("app.bot.handlers.start.ActivationService.update_last_login"):
+                    with patch("app.bot.handlers.start.StoreService.get_active_store"):
+                        with patch("app.bot.handlers.start.ManagerService.get_my_created_orders", return_value=([], [])):
+                            with patch("app.bot.handlers.start.ManagerService.get_incoming_delivery_count", return_value=0):
+                                asyncio.run(start_handler(message, state))
+
+        self.assertIn("Експерт+", message.answers[0])
+        self.assertTrue(any("Створити заявку" in b.text for row in message.reply_markups[0].keyboard for b in row))
+
     def test_courier_gets_courier_menu(self):
         state = _FakeState()
         message = _FakeMessage(user_id=24)

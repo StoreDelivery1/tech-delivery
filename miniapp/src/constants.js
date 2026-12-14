@@ -2,6 +2,8 @@ export const ROLES = [
   { value: "SELLER", label: "Продавець-консультант" },
   { value: "SENIOR_SELLER", label: "Старший продавець" },
   { value: "DEPUTY_SENIOR_SELLER", label: "Заступник старшого продавця" },
+  { value: "EXPERT", label: "Експерт" },
+  { value: "EXPERT_PLUS", label: "Експерт+" },
 ];
 
 export const AVAILABILITY = {

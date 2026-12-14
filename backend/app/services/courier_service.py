@@ -163,6 +163,63 @@ class CourierService:
         db.refresh(courier)
         return courier
 
+    # ── Fast courier flow ─────────────────────────────────────────────────
+
+    @staticmethod
+    def pick_up_and_go(db: Session, order_id: int, courier_id: int) -> Order:
+        """One tap «Забрав товар»: ACCEPTED → PICKED_UP → DELIVERING."""
+        order = CourierService.change_status(db, order_id, courier_id, OrderStatus.PICKED_UP)
+        return CourierService.change_status(db, order.id, courier_id, OrderStatus.DELIVERING)
+
+    @staticmethod
+    def hand_over(db: Session, order_id: int, courier_id: int) -> Order:
+        """«Передано магазину»; also works for orders left in the old PICKED_UP step."""
+        order = CourierService._get_order_for_update(db, order_id)
+        if order.courier_id == courier_id and order.status == OrderStatus.PICKED_UP:
+            CourierService.change_status(db, order_id, courier_id, OrderStatus.DELIVERING)
+        return CourierService.change_status(db, order_id, courier_id, OrderStatus.AWAITING_CONFIRMATION)
+
+    @staticmethod
+    def orders_to_pick_up(db: Session, courier_id: int, from_store_id: int) -> list[Order]:
+        return (
+            db.query(Order)
+            .filter(
+                Order.courier_id == courier_id,
+                Order.from_store_id == from_store_id,
+                Order.status == OrderStatus.ACCEPTED,
+            )
+            .order_by(Order.id)
+            .all()
+        )
+
+    @staticmethod
+    def orders_to_hand_over(db: Session, courier_id: int, to_store_id: int) -> list[Order]:
+        return (
+            db.query(Order)
+            .filter(
+                Order.courier_id == courier_id,
+                Order.to_store_id == to_store_id,
+                Order.status.in_([OrderStatus.PICKED_UP, OrderStatus.DELIVERING]),
+            )
+            .order_by(Order.id)
+            .all()
+        )
+
+    @staticmethod
+    def batch_groups(orders: list[Order]) -> tuple[dict[int, list[Order]], dict[int, list[Order]]]:
+        """Groups of 2+ orders: to pick up from one store / to hand over to one store."""
+        pickup: dict[int, list[Order]] = {}
+        handover: dict[int, list[Order]] = {}
+        for order in orders:
+            if order.status == OrderStatus.ACCEPTED:
+                pickup.setdefault(order.from_store_id, []).append(order)
+            elif order.status in (OrderStatus.PICKED_UP, OrderStatus.DELIVERING):
+                handover.setdefault(order.to_store_id, []).append(order)
+        return (
+            {k: v for k, v in pickup.items() if len(v) >= 2},
+            {k: v for k, v in handover.items() if len(v) >= 2},
+        )
+
     # ── Lunch break ────────────────────────────────────────────────────────
 
     @staticmethod
@@ -390,7 +447,7 @@ class CourierService:
         if order.courier_id != courier_id:
             raise ValueError("This order belongs to another courier.")
 
-        if order.status not in (OrderStatus.ACCEPTED, OrderStatus.PICKED_UP):
+        if order.status not in (OrderStatus.ACCEPTED, OrderStatus.PICKED_UP, OrderStatus.DELIVERING):
             raise ValueError("Order cannot be declined in its current status.")
 
         return order

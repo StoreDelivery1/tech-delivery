@@ -267,7 +267,7 @@ class TestCourierAvailableOrders(unittest.TestCase):
         for index, status in enumerate(
             status
             for status in OrderStatus
-            if status not in (OrderStatus.ACCEPTED, OrderStatus.PICKED_UP)
+            if status not in (OrderStatus.ACCEPTED, OrderStatus.PICKED_UP, OrderStatus.DELIVERING)
         ):
             other_order = Order(
                 number=f"NON-DECLINEABLE-{index}",

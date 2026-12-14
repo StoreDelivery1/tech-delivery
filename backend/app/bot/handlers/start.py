@@ -84,6 +84,8 @@ async def start_handler(
                     UserRole.SELLER: "Продавець-консультант",
                     UserRole.SENIOR_SELLER: "Старший продавець",
                     UserRole.DEPUTY_SENIOR_SELLER: "Заступник старшого продавця",
+                    UserRole.EXPERT: "Експерт",
+                    UserRole.EXPERT_PLUS: "Експерт+",
                 }.get(user.role, "Працівник магазину")
                 response_text = (
                     f"👋 Вітаємо, <b>{user.full_name}</b>!\n\n"
