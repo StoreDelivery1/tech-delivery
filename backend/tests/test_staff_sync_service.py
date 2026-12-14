@@ -837,3 +837,51 @@ class TestStaffSyncService(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class TestProductionLocationResolution(unittest.TestCase):
+    def setUp(self):
+        from test_store_search_service import STORES
+
+        self.engine = create_engine("sqlite:///:memory:")
+        Base.metadata.create_all(self.engine)
+        self.db = Session(self.engine)
+        self.db.add_all([
+            Store(id=i, name=n, address=a, city="Львів", latitude=0, longitude=0, network=net, is_active=True)
+            for i, n, a, net in STORES
+        ])
+        self.db.commit()
+
+    def tearDown(self):
+        self.db.close()
+        self.engine.dispose()
+
+    def resolve(self, location):
+        from app.services.staff_sync_service import _resolve_location
+        from app.services.store_service import StoreService
+
+        store, _, _ = _resolve_location(StoreService.get_stores(self.db), location)
+        return store.id if store is not None else None
+
+    def test_sheet_locations_resolve_to_correct_network(self):
+        expected = {
+            "Ябко Львів (Пр.Шевченка)": 17,
+            "Ябко Львів (ГОРОДОЦЬКА)": 15,
+            "Appleroom Львів (Пр. Свободи 35)": 5,
+            "Appleroom Львів (ТРЦ Спартак)": 11,
+            "Appleroom Львів (Городоцька 3)": 4,
+            "Appleroom Львів (Пр. Шевченка 3)": 6,
+            "Appleroom Львів (Пр.Свободи 9)": 7,
+            "Appleroom Львів (ТЦ Форум)": 12,
+            "Ябко Львів (Спартак)": 21,
+            "Ябко Львів (Форум)": 25,
+            "Ябко Львів (ШЕВСЬКА)": 27,
+            "Ябко Львів (Проспект)": 19,
+            "Львівський ГО": 29,
+            "Ябко Львів (Театральна)": 22,
+            "Ябко Львів (Дорошенка)": 16,
+            "Ябко Львів King Cross": None,
+            "Ябко Львів (ТЦ Great)": None,
+        }
+        for location, store_id in expected.items():
+            with self.subTest(location=location):
+                self.assertEqual(self.resolve(location), store_id)

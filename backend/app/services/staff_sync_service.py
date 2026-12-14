@@ -12,7 +12,7 @@ from app.core.store_location_mapping import (
     is_excluded_location,
     normalize_location_name,
 )
-from app.models.store import Store
+from app.models.store import Store, StoreNetwork
 from app.models.user import User, UserRole, UserStatus
 from app.services.activation_service import ActivationService
 from app.services.store_service import StoreService
@@ -306,9 +306,41 @@ def _resolve_location(
             f"Store name {target_store_name!r} matches multiple existing records "
             f"({len(matches)} matches)."
         )
+    network_match = _resolve_network_prefixed_location(stores, location_name)
+    if network_match is not None:
+        return network_match, "network", None
     return None, "unresolved", (
         f"No existing Store matches {target_store_name!r}; automatic creation is disabled."
     )
+
+
+_NETWORK_PREFIX_RE = re.compile(
+    r"^\s*(ябко|jabko|appleroom|apple\s*room)\s+львів\s*\((.+)\)\s*$",
+    re.IGNORECASE,
+)
+
+
+def _resolve_network_prefixed_location(
+    stores: list[Store],
+    location_name: str,
+) -> Store | None:
+    """Resolve "Ябко Львів (X)" / "Appleroom Львів (X)" to store X of that network."""
+    match = _NETWORK_PREFIX_RE.match(location_name)
+    if match is None:
+        return None
+    network = (
+        StoreNetwork.JABKO
+        if match.group(1).casefold() in {"ябко", "jabko"}
+        else StoreNetwork.APPLE_ROOM
+    )
+    inner = _normalized_location(match.group(2)).replace(" ", "")
+    candidates = [
+        store
+        for store in stores
+        if store.network == network
+        and _normalized_location(store.name).replace(" ", "") == inner
+    ]
+    return candidates[0] if len(candidates) == 1 else None
 
 
 def sync_staff_rows(
